@@ -5,5 +5,5 @@
     <string name="package_name">com.cachebrands.pixelhunt</string>
     <string name="custom_url_scheme">com.cachebrands.pixelhunt</string>
     <!-- AdMob app ID (Pixel Hunt Android). Ad unit IDs are in js/ads.js. -->
-    <string name="admob_app_id">ca-app-pub-4049928022565768~3903971313</string>
+    <string name="admob_app_id">ca-app-pub-8973868878563106~9562337152</string>
 </resources>

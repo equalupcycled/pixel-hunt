@@ -1,4 +1,4 @@
-# Google Play Data safety form: answers for Pixel Hunt 1.2.0 (versionCode 12)
+# Google Play Data safety form: answers for Pixel Hunt 1.2.0 (versionCode 13)
 
 Basis (audited in code, Dec 5 2026): the Android store build (`STORE=1`, `data-store="1"`) now includes the
 **Google Mobile Ads SDK** (`@capacitor-community/admob` 8.5.1, Google UMP consent) and **Google Play Billing**

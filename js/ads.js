@@ -22,10 +22,10 @@ window.AD_CONFIG = {
   showTimeoutMs: 120000,       // safety net: never leave the game waiting forever on a native ad
   admob: {
     // App ID lives in android/app/src/main/res/values/strings.xml (admob_app_id) + AndroidManifest meta-data.
-    appId: 'ca-app-pub-4049928022565768~3903971313',
+    appId: 'ca-app-pub-8973868878563106~9562337152',
     android: {
-      interstitial: 'ca-app-pub-4049928022565768/6230751754', // game over
-      rewarded:     'ca-app-pub-4049928022565768/2012964281', // continue, 2X earnings, daily 2X, Auto Reload 15 min
+      interstitial: 'ca-app-pub-8973868878563106/6932304389', // game over
+      rewarded:     'ca-app-pub-8973868878563106/3985355650', // continue, 2X earnings, daily 2X, Auto Reload 15 min
     },
   },
 };

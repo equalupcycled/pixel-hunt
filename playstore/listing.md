@@ -1,4 +1,4 @@
-# Pixel Hunt: Google Play store listing (v1.2.0, versionCode 12)
+# Pixel Hunt: Google Play store listing (v1.2.0, versionCode 13)
 
 | Field | Value |
 |---|---|

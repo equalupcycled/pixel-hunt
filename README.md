@@ -60,7 +60,8 @@ They lock on and fire (shots land; regular animals go down in one hit, bosses ta
 
 Gadgets (charges per run): Flak Grenade (tap FLAK, tap the sky), Bird Call (next 3 birds golden), Duck Decoy (birds gather + slow 6 s).
 Gear: Hunter's Eye, Focus Scope (slow-mo), Lucky Feather (4-5 misses allowed), Bounty Hunter ($ multiplier), Flashlight (Night map).
-Perks (late-game, expensive, in a dedicated shop tab; Infinity levels have no cap): Auto Reload, Speed Loader, Reserve Ammo, Combo Keeper, Critical Shot, Egg Sniper, Cash Magnet, Second Chance, Deer Whisperer, Bullet Time.
+Perks (late-game, expensive, in a dedicated shop tab; Infinity levels have no cap): Speed Loader, Reserve Ammo, Combo Keeper, Critical Shot, Egg Sniper, Cash Magnet, Second Chance, Deer Whisperer, Bullet Time.
+**Auto Reload** is not sold for coins (`perk.auto` has `shop: false`, so `TOTAL_LEVELS` is 324). Get it with the 15-minute rewarded-ad boost or the `auto_reload_forever` Play purchase (level-1 speed, 0.20 s). Saves that already bought `perk.auto` with coins keep their level and speed (grandfathered); those levels no longer count toward prices or the owned total.
 Cosmetics: 5 hunter skins, 6 crosshair colors (fixed prices, no gameplay effect).
 
 ## Maps & bosses
@@ -101,8 +102,8 @@ Capacitor: `npm i @capacitor/share` - `share.js` already prefers `Capacitor.Plug
 - **Web:** clearly labeled placeholder ads only (5 s countdown, "AD" label, close). No ad network, no data.
 - **Android app (1.2.0+):** real Google AdMob via `@capacitor-community/admob` 8.5.1. On launch the app requests Google
   **UMP** consent (and shows the form where required), then initializes AdMob and preloads ads. App ID
-  `ca-app-pub-4049928022565768~3903971313` (`android/app/src/main/res/values/strings.xml` → manifest meta-data);
-  interstitial `ca-app-pub-4049928022565768/6230751754`, rewarded `ca-app-pub-4049928022565768/2012964281`
+  `ca-app-pub-8973868878563106~9562337152` (`android/app/src/main/res/values/strings.xml` → manifest meta-data);
+  interstitial `ca-app-pub-8973868878563106/6932304389`, rewarded `ca-app-pub-8973868878563106/3985355650`
   (`AD_CONFIG` in `js/ads.js`). The release build has testing **off**; the debug test APK (`data-ads-test="1"`) requests
   Google test ads. Rewards are granted only after the ad is dismissed with the reward earned; if no ad can load,
   Continue is granted anyway. A **Privacy choices** link appears in the title footer where Google requires it.
@@ -129,7 +130,7 @@ mock store (`PH.iapMock(true)`) to test the Store UI with no Google and no money
 `window.PH` (state, targets, weapon, turrets, boss, `jumpRound(n)`, `forceClear()`, `forceDie()`, `setMoney(n)`, `grantAll()`, `makeCard(o)`) for headless tests.
 
 ## Android app (Play Store release)
-The game ships as a Capacitor Android app that bundles the web files and runs offline (no Render URL). Package id `com.cachebrands.pixelhunt`, version `1.2.0` (versionCode 12), minSdk 24 / targetSdk 36, portrait, full-screen, adaptive Pixel Hunt icon. The hardware back button closes menus, pauses a run (BACK again resumes), and exits the app from the title screen. The service worker is not registered in the native shell so it cannot fight the bundled assets. Audio unlocks on the first tap, same as the PWA.
+The game ships as a Capacitor Android app that bundles the web files and runs offline (no Render URL). Package id `com.cachebrands.pixelhunt`, version `1.2.0` (versionCode 13), minSdk 24 / targetSdk 36, portrait, full-screen, adaptive Pixel Hunt icon. The hardware back button closes menus, pauses a run (BACK again resumes), and exits the app from the title screen. The service worker is not registered in the native shell so it cannot fight the bundled assets. Audio unlocks on the first tap, same as the PWA.
 
 **Signed release (Play Store):** `STORE=1` marks the bundled `index.html` with `data-store="1"`: real AdMob ads (after UMP consent, testing off) and Google Play Billing. If the store build runs without the native plugins (e.g. `www/` previewed in a desktop browser), it shows no ads and no purchase buttons at all, never placeholders.
 

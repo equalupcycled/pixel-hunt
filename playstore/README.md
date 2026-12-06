@@ -1,4 +1,4 @@
-# Pixel Hunt: Google Play release kit (v1.2.0, versionCode 12)
+# Pixel Hunt: Google Play release kit (v1.2.0, versionCode 13)
 
 Everything that can be done without the developer's Google accounts is done: a signed release AAB/APK, store listing
 text and graphics, privacy policy, and Data safety / IARC / audience answers. The checklist below is what **John** must do.
@@ -10,12 +10,12 @@ text and graphics, privacy policy, and Data safety / IARC / audience answers. Th
 | Signed **AAB** (upload this to Play) | GitHub release **v1.2.0** → `PixelHunt-1.2.0.aab` (box copy: `/workspace/pixel-hunt-releases/1.2.0/`) |
 | Signed **APK** (sideload) | GitHub release v1.2.0 → `PixelHunt-1.2.0.apk` (release-signed, real ads) |
 | Debug **test APK** | GitHub release v1.2.0 → `PixelHunt-1.2.0-test.apk` (debug-signed, Google **test** ads; Play purchases fail on it) |
-| Version | `versionName 1.2.0`, `versionCode 12` (1.1.2 / 11 was the first upload, no ads) |
+| Version | `versionName 1.2.0`, `versionCode 13` (1.1.2 / 11 was the first upload, no ads; 12 was the 1.2.0 build with the old AdMob account, never uploaded) |
 | SDK levels | `minSdk 24`, `targetSdk 36`, `compileSdk 36` (meets Play's API 36 target requirement for new apps/updates since Aug 31 2026) |
 | Hardening | `debuggable=false`, WebView remote debugging off, no cleartext / mixed content, R8 minify + resource shrinking |
 | Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `com.android.vending.BILLING`, `com.google.android.gms.permission.AD_ID`, AdMob's `ACCESS_ADSERVICES_*` (all normal, non-dangerous) |
 | App | Name "Pixel Hunt", adaptive + round icons, splash, portrait-locked, edge-to-edge |
-| Ads / billing in this build | **On.** Google AdMob (app `ca-app-pub-4049928022565768~3903971313`; interstitial at game over, rewarded for continue / 2X / daily 2X / Auto Reload 15 min) after Google UMP consent, test mode off. Google Play Billing for 6 in-app products (`iap-products.md`). Remove Ads / Starter Bundle stop interstitials and make rewarded bonuses free. |
+| Ads / billing in this build | **On.** Google AdMob (app `ca-app-pub-8973868878563106~9562337152`; interstitial at game over, rewarded for continue / 2X / daily 2X / Auto Reload 15 min) after Google UMP consent, test mode off. Google Play Billing for 6 in-app products (`iap-products.md`). Remove Ads / Starter Bundle stop interstitials and make rewarded bonuses free. |
 | Privacy policy | https://pixel-hunt-o4vw.onrender.com/privacy.html |
 | Listing / graphics | `listing.md`, `icon-512.png`, `feature-graphic-1024x500.png`, `screenshots/{phone,tablet-7in,tablet-10in}/` |
 | Policy forms | `data-safety.md`, `content-rating-iarc.md`, `target-audience.md` |
@@ -56,7 +56,7 @@ Bump `versionCode` (+1 every upload) and `versionName` in `android/app/build.gra
 
 ### For 1.2.0 (ads + purchases) in Play Console and AdMob
 
-- **Upload `PixelHunt-1.2.0.aab`** (versionCode 12) to Internal testing *after* 1.1.2's review is settled. It declares
+- **Upload `PixelHunt-1.2.0.aab`** (versionCode 13) to Internal testing *after* 1.1.2's review is settled. It declares
   `com.android.vending.BILLING`, which unlocks **Monetize → Products → In-app products**. Create the 6 products in
   `iap-products.md` with the exact IDs (needs a payments/merchant profile), then activate them.
 - **App content:** Ads → **Yes**; Advertising ID → **Yes** (Advertising, Analytics, Fraud prevention);
@@ -65,7 +65,7 @@ Bump `versionCode` (+1 every upload) and `versionName` in `android/app/build.gra
 - **AdMob:** link the app to the Play listing once published; set up **Privacy & messaging → GDPR (European regulations)
   and US state regulations** consent messages (the app shows Google UMP before ads); verify payments.
 - **app-ads.txt:** the repo now serves `https://pixel-hunt-o4vw.onrender.com/app-ads.txt`
-  (`google.com, pub-4049928022565768, DIRECT, f08c47fec0942fa0`). AdMob reads it from the **Website** field of the Play
+  (`google.com, pub-8973868878563106, DIRECT, f08c47fec0942fa0`). AdMob reads it from the **Website** field of the Play
   listing's domain. If the listing website is changed to cachebrands.com, put the same line at `https://cachebrands.com/app-ads.txt`.
 - Test purchases with **License testers** on an Internal testing install (not the debug test APK).
 

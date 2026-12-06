@@ -13,7 +13,7 @@ PROPS="${PH_UPLOAD_PROPS:-/home/box/secrets/pixelhunt-upload.properties}"
 [ -f "$PROPS" ] || { echo "Missing upload key properties: $PROPS" >&2; exit 1; }
 cd "$ROOT"
 [ -d node_modules/@capacitor/cli ] || npm install
-STORE=1 bash "$ROOT/tools/prepare-native.sh"   # store build: no placeholder ads / simulated purchase
+STORE=1 ADS_TEST=0 bash "$ROOT/tools/prepare-native.sh"   # store build: real AdMob ads (testing OFF) + Google Play Billing
 python3 "$ROOT/tools/make-android-icons.py"
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$ROOT/android/local.properties"
 npx cap sync android

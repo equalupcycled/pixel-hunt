@@ -96,20 +96,31 @@ Capacitor: `npm i @capacitor/share` - `share.js` already prefers `Capacitor.Plug
 (to attach the image natively, write it with `@capacitor/filesystem` and pass `files: [uri]`).
 
 ## Ads / AdMob
-`js/ads.js` exposes `Ads.showInterstitial()` (shown on every death before Game Over) and `Ads.showRewarded()`
-("Watch ad to continue this run" once per run — same round, score kept, 2x run earnings, 2x daily). On the web it shows placeholder ads (5 s countdown, "AD" label, close).
-When running inside Capacitor with `@capacitor-community/admob` installed, it uses AdMob automatically.
+`js/ads.js` exposes `Ads.showInterstitial()` (shown at game over) and `Ads.showRewarded()` (continue once per run,
+2X run earnings, daily 2X, Auto Reload 15 min).
+- **Web:** clearly labeled placeholder ads only (5 s countdown, "AD" label, close). No ad network, no data.
+- **Android app (1.2.0+):** real Google AdMob via `@capacitor-community/admob` 8.5.1. On launch the app requests Google
+  **UMP** consent (and shows the form where required), then initializes AdMob and preloads ads. App ID
+  `ca-app-pub-4049928022565768~3903971313` (`android/app/src/main/res/values/strings.xml` → manifest meta-data);
+  interstitial `ca-app-pub-4049928022565768/6230751754`, rewarded `ca-app-pub-4049928022565768/2012964281`
+  (`AD_CONFIG` in `js/ads.js`). The release build has testing **off**; the debug test APK (`data-ads-test="1"`) requests
+  Google test ads. Rewards are granted only after the ad is dismissed with the reward earned; if no ad can load,
+  Continue is granted anyway. A **Privacy choices** link appears in the title footer where Google requires it.
+- **Ad-free** (`Meta.isAdFree()`, from Remove Ads or the Starter Bundle) skips interstitials and grants rewarded bonuses
+  without an ad.
 
-The Android test APK (`com.cachebrands.pixelhunt`) already ships the existing simulated test ads — no AdMob SDK is bundled yet. To go live with real ads:
-1. Keep the existing Capacitor Android wrapper, then `npm i @capacitor-community/admob @capacitor/share && npx cap sync`.
-2. **Ad unit IDs**: edit `AD_CONFIG.admob.android` / `AD_CONFIG.admob.ios` at the top of `js/ads.js`
-   (currently Google's public TEST units) and set `AD_CONFIG.testing = false` for release.
-3. **App IDs** (not in JS): Android `android/app/src/main/AndroidManifest.xml` ->
-   `<meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-XXXX~YYYY"/>`;
-   iOS `ios/App/App/Info.plist` -> `GADApplicationIdentifier` = `ca-app-pub-XXXX~YYYY` (+ SKAdNetworkItems per AdMob docs).
-4. Test on a device; for iOS also add the App Tracking Transparency prompt if you use personalized ads.
+## In-app purchases (Google Play Billing)
+`js/iap.js` uses `@capgo/native-purchases` 8.11.2 (Play Billing Library 9) in the Android app. Products
+(`playstore/iap-products.md`): `remove_ads` $2.99, `starter_bundle` $4.99 (Remove Ads + 4x-next-upgrade cash, one time),
+`auto_reload_forever` $3.99, and consumable `cash_small` / `cash_medium` / `cash_large` $0.99 / $4.99 / $9.99, worth
+1x / 6x / 14x your next Classic upgrade (min $5,000 / $30,000 / $75,000). Prices come from Google (localized) with
+label fallbacks. Purchases are granted once per token (saved in local storage), then consumed or acknowledged; unfinished
+ones are recovered at launch. The **STORE** sheet opens from "$ STORE" on the title or "+$" in the Classic Upgrades
+wallet and has **Restore Purchases**. Cancelled / pending / failed purchases show toasts.
 
-**Remove Ads** ($2.99 label) is a simulated in-game purchase today: the title, pause, and game over screens offer a button that opens a confirm sheet ("Remove Ads — $2.99 (test purchase, no charge)" with Buy / Cancel). Buy calls `completeRemoveAdsPurchase()` (the single hook later billing can replace), marks this device ad-free in local storage (schema v9), and shows a thanks toast. Ad-free skips forced death ads and grants rewarded features instantly (continue once per run, 2X daily limits, and the 15-minute Auto Reload still apply).
+On the **web** nothing is ever charged: the Store is hidden, and **Remove Ads** opens a no-charge test sheet
+("Remove Ads — $2.99 (web test purchase, no charge)") that marks that browser ad-free. `tools/test_iap.py` drives a
+mock store (`PH.iapMock(true)`) to test the Store UI with no Google and no money.
 
 ## Legal
 `privacy.html` and `terms.html` are linked from the title screen footer (also in Credits). Owner: **Cache Brands LLC**, P.O. Box 425, Ullin, IL 62992, hello@cachebrands.com. Last updated Nov 20, 2026. A **© 2026 Cache Brands LLC** line appears on the title screen.
@@ -118,15 +129,15 @@ The Android test APK (`com.cachebrands.pixelhunt`) already ships the existing si
 `window.PH` (state, targets, weapon, turrets, boss, `jumpRound(n)`, `forceClear()`, `forceDie()`, `setMoney(n)`, `grantAll()`, `makeCard(o)`) for headless tests.
 
 ## Android app (Play Store release)
-The game ships as a Capacitor Android app that bundles the web files and runs offline (no Render URL). Package id `com.cachebrands.pixelhunt`, version `1.1.2` (versionCode 11), minSdk 24 / targetSdk 36, portrait, full-screen, adaptive Pixel Hunt icon. The hardware back button closes menus, pauses a run (BACK again resumes), and exits the app from the title screen. The service worker is not registered in the native shell so it cannot fight the bundled assets. Audio unlocks on the first tap, same as the PWA.
+The game ships as a Capacitor Android app that bundles the web files and runs offline (no Render URL). Package id `com.cachebrands.pixelhunt`, version `1.2.0` (versionCode 12), minSdk 24 / targetSdk 36, portrait, full-screen, adaptive Pixel Hunt icon. The hardware back button closes menus, pauses a run (BACK again resumes), and exits the app from the title screen. The service worker is not registered in the native shell so it cannot fight the bundled assets. Audio unlocks on the first tap, same as the PWA.
 
-**Signed release (Play Store):** `STORE=1` marks the bundled `index.html` with `data-store="1"`. In that build, if no AdMob plugin is installed (`window.ADS_OFF`), the game shows no ads at all, grants rewarded perks (continue, 2X) directly, and hides the simulated Remove Ads purchase, so nothing fake ships to Play. Once `@capacitor-community/admob` is installed, real ads switch on automatically.
+**Signed release (Play Store):** `STORE=1` marks the bundled `index.html` with `data-store="1"`: real AdMob ads (after UMP consent, testing off) and Google Play Billing. If the store build runs without the native plugins (e.g. `www/` previewed in a desktop browser), it shows no ads and no purchase buttons at all, never placeholders.
 
     export JAVA_HOME=/home/box/jdk21 ANDROID_HOME=/home/box/android-sdk
     npm install
-    bash tools/build-release.sh   # -> dist/PixelHunt-1.1.2.aab + dist/PixelHunt-1.1.2.apk (signed, R8-minified, verified)
+    bash tools/build-release.sh   # -> dist/PixelHunt-1.2.0.aab + dist/PixelHunt-1.2.0.apk (signed, R8-minified, verified)
 
-The upload key is read from `/home/box/secrets/pixelhunt-upload.properties` (or `PH_UPLOAD_PROPS=/path`). It lives outside the repo and must **never** be committed. Store listing assets, policy-form answers, and the publishing checklist are in [`playstore/`](playstore/README.md). Releases are on GitHub (`v1.1.2`).
+The upload key is read from `/home/box/secrets/pixelhunt-upload.properties` (or `PH_UPLOAD_PROPS=/path`). It lives outside the repo and must **never** be committed. Store listing assets, policy-form answers, and the publishing checklist are in [`playstore/`](playstore/README.md). Releases are on GitHub (`v1.2.0`); `dist/` is rebuildable, so release copies are kept in `/workspace/pixel-hunt-releases/<version>/` on the box.
 
-`bash tools/build-apk.sh` still builds a debug-signed sideload APK (`dist/PixelHunt-1.1.2-test.apk`, web build with placeholder ads). Requires JDK 21 (Capacitor 8) and an Android SDK (platforms + build-tools). `www/`, `dist/`, `android/app/build/`, and `android/local.properties` are generated and not committed.
+`bash tools/build-apk.sh` builds a debug-signed test APK (`dist/PixelHunt-1.2.0-test.apk`): the store build with Google **test** ads (`STORE=1 ADS_TEST=1`). Play purchases fail on it because it is not installed from Play. Requires JDK 21 (Capacitor 8) and an Android SDK (platforms + build-tools). `www/`, `dist/`, `android/app/build/`, and `android/local.properties` are generated and not committed.
 

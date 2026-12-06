@@ -61,10 +61,11 @@ with sync_playwright() as p:
     pg.goto(URL.rstrip('/') + '/privacy.html', wait_until='networkidle')
     R['privacy'] = ev("""({
       title: document.title,
-      last: document.body.innerText.includes('Last updated Nov 14, 2026'),
+      last: /Last updated [A-Z][a-z]{2} \d{1,2}, 20\d\d/.test(document.body.innerText),
       llc: document.body.innerText.includes('Cache Brands LLC'),
       ullin: document.body.innerText.includes('Ullin, IL 62992'),
       local: document.body.innerText.includes('local storage') || document.body.innerText.includes('local storage'.toUpperCase()) || /local storage/i.test(document.body.innerText),
+      admob: document.body.innerText.includes('AdMob') && document.body.innerText.includes('Google Play Billing'),
       ads: /AdMob/i.test(document.body.innerText),
       coppa: /under 13/i.test(document.body.innerText),
       share: /Web Share|Facebook/i.test(document.body.innerText)
@@ -72,7 +73,7 @@ with sync_playwright() as p:
     pg.goto(URL.rstrip('/') + '/terms.html', wait_until='networkidle')
     R['terms'] = ev("""({
       title: document.title,
-      last: document.body.innerText.includes('Last updated Nov 14, 2026'),
+      last: /Last updated [A-Z][a-z]{2} \d{1,2}, 20\d\d/.test(document.body.innerText),
       virtual: /no real-money value/i.test(document.body.innerText),
       illinois: /Illinois/i.test(document.body.innerText),
       cheating: /cheat/i.test(document.body.innerText),
@@ -97,7 +98,7 @@ if R['calls']['failed']: fails.append('sfx threw: ' + ', '.join(R['calls']['fail
 if R['toggles']['sfxOn'] or R['toggles']['musicOn']: fails.append('toggles did not turn off, %r' % R['toggles'])
 if not R['toggles']['sfxOffClass'] or not R['toggles']['musicOffClass']: fails.append('off class missing')
 if not R['about']['vis'] or not R['aboutClosed']: fails.append('credits overlay')
-if not R['privacy']['last'] or not R['privacy']['ads'] or not R['privacy']['coppa']: fails.append('privacy incomplete %r' % R['privacy'])
+if not R['privacy']['last'] or not R['privacy'].get('admob') or not R['privacy']['ads'] or not R['privacy']['coppa']: fails.append('privacy incomplete %r' % R['privacy'])
 if not R['terms']['last'] or not R['terms']['virtual'] or not R['terms']['illinois']: fails.append('terms incomplete %r' % R['terms'])
 if errs: fails.append('js errors: ' + '; '.join(errs))
 print('FAILS', fails)

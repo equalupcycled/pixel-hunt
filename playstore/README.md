@@ -1,4 +1,4 @@
-# Pixel Hunt: Google Play release kit (v1.1.2, versionCode 11)
+# Pixel Hunt: Google Play release kit (v1.2.0, versionCode 12)
 
 Everything that can be done without the developer's Google accounts is done: a signed release AAB/APK, store listing
 text and graphics, privacy policy, and Data safety / IARC / audience answers. The checklist below is what **John** must do.
@@ -7,17 +7,19 @@ text and graphics, privacy policy, and Data safety / IARC / audience answers. Th
 
 | Item | Where |
 |---|---|
-| Signed **AAB** (upload this to Play) | GitHub release **v1.1.2** → `PixelHunt-1.1.2.aab` (local: `dist/PixelHunt-1.1.2.aab`) |
-| Signed **APK** (sideload / testing) | GitHub release v1.1.2 → `PixelHunt-1.1.2.apk` and the web landing page download |
-| Version | `versionName 1.1.2`, `versionCode 11` |
+| Signed **AAB** (upload this to Play) | GitHub release **v1.2.0** → `PixelHunt-1.2.0.aab` (box copy: `/workspace/pixel-hunt-releases/1.2.0/`) |
+| Signed **APK** (sideload) | GitHub release v1.2.0 → `PixelHunt-1.2.0.apk` (release-signed, real ads) |
+| Debug **test APK** | GitHub release v1.2.0 → `PixelHunt-1.2.0-test.apk` (debug-signed, Google **test** ads; Play purchases fail on it) |
+| Version | `versionName 1.2.0`, `versionCode 12` (1.1.2 / 11 was the first upload, no ads) |
 | SDK levels | `minSdk 24`, `targetSdk 36`, `compileSdk 36` (meets Play's API 36 target requirement for new apps/updates since Aug 31 2026) |
 | Hardening | `debuggable=false`, WebView remote debugging off, no cleartext / mixed content, R8 minify + resource shrinking |
-| Permissions | `INTERNET` only (plus AndroidX's non-dangerous internal `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`) |
+| Permissions | `INTERNET`, `ACCESS_NETWORK_STATE`, `com.android.vending.BILLING`, `com.google.android.gms.permission.AD_ID`, AdMob's `ACCESS_ADSERVICES_*` (all normal, non-dangerous) |
 | App | Name "Pixel Hunt", adaptive + round icons, splash, portrait-locked, edge-to-edge |
-| Ads / billing in this build | **Off.** The store build (`STORE=1`) shows no ads (rewards such as continue/2X are granted free) and hides the simulated "Remove Ads" purchase, because no ad SDK or Play Billing is wired yet. Placeholder ads and fake purchases would violate Play policy. |
+| Ads / billing in this build | **On.** Google AdMob (app `ca-app-pub-4049928022565768~3903971313`; interstitial at game over, rewarded for continue / 2X / daily 2X / Auto Reload 15 min) after Google UMP consent, test mode off. Google Play Billing for 6 in-app products (`iap-products.md`). Remove Ads / Starter Bundle stop interstitials and make rewarded bonuses free. |
 | Privacy policy | https://pixel-hunt-o4vw.onrender.com/privacy.html |
 | Listing / graphics | `listing.md`, `icon-512.png`, `feature-graphic-1024x500.png`, `screenshots/{phone,tablet-7in,tablet-10in}/` |
 | Policy forms | `data-safety.md`, `content-rating-iarc.md`, `target-audience.md` |
+| In-app products | `iap-products.md` (IDs, prices, titles, descriptions) |
 
 ### Upload key (Play App Signing "upload key")
 
@@ -44,29 +46,34 @@ Bump `versionCode` (+1 every upload) and `versionName` in `android/app/build.gra
    - *Organization* account (publishing as **Cache Brands LLC**): needs a **D-U-N-S number** (free from Dun & Bradstreet, can take days), the org's website and phone, and verification. Organization accounts skip the 12-tester rule below.
 2. **Verify identity / contact details** when prompted. The developer name and address may be shown publicly.
 3. **Create the app** in Play Console: name *Pixel Hunt*, Game, Free, default language English (US). Accept the declarations.
-4. **App content** section: fill it from `target-audience.md`, `data-safety.md`, `content-rating-iarc.md`, plus the privacy policy URL. Ads: No. App access: no login needed.
+4. **App content** section: fill it from `target-audience.md`, `data-safety.md`, `content-rating-iarc.md`, plus the privacy policy URL. Ads: **Yes** (1.2.0). Advertising ID: **Yes**. App access: no login needed.
 5. **Store listing**: paste the texts from `listing.md` and upload `icon-512.png`, `feature-graphic-1024x500.png`, 4–8 phone screenshots, and the 7" and 10" tablet screenshots. Set category **Arcade**, contact email hello@cachebrands.com, and website.
 6. **Play App Signing**: keep the default (Google-managed key). The first AAB upload registers the upload key above.
-7. **Upload `PixelHunt-1.1.2.aab`** (from the v1.1.2 GitHub release) to a testing track.
+7. **Upload the AAB** to a testing track: `PixelHunt-1.1.2.aab` was the first upload; **`PixelHunt-1.2.0.aab`** (v1.2.0 release) adds ads + purchases. After it is uploaded, create the in-app products from `iap-products.md`.
 8. **New *personal* accounts (created after Nov 13 2023): run a closed test with at least 12 testers opted in for 14 continuous days** before you can apply for Production access. Tips: collect 12+ Gmail addresses (friends/family) into an email list, share the opt-in link, and ask them to keep it installed and open it a few times. Then answer the "apply for production" questionnaire.
 9. **Countries / pricing**: Free, choose countries (all or US first). Then **send for review → roll out to Production**.
 10. **Back up the upload keystore and passwords** off the box (password manager plus an offline copy).
 
-### Later (only with John's OK: not wired today)
+### For 1.2.0 (ads + purchases) in Play Console and AdMob
 
-- **Ads (AdMob):** create an AdMob account, add the Android app, and send:
-  the **AdMob App ID** (`ca-app-pub-XXXX~YYYY`), an **Interstitial unit ID**, and a **Rewarded unit ID**.
-  Then dev work: `npm i @capacitor-community/admob`, add the App ID meta-data to `AndroidManifest.xml`, put the unit IDs in
-  `js/ads.js` (`AD_CONFIG.admob.android`, `testing:false`), add the Google **UMP consent** form (GDPR/US), add the `AD_ID`
-  permission, publish `app-ads.txt` on the website, and update Data safety ("Contains ads: Yes"). In a native build with
-  the plugin present, ads switch on automatically (`ADS_OFF` is only true when the AdMob plugin is missing).
-- **Remove Ads ($2.99) via Google Play Billing:** create a one-time in-app product, e.g. id **`remove_ads`**, at $2.99
-  (needs a **payments profile/merchant account** in Play Console). Dev work: add a Play Billing plugin, replace the simulated
-  `purchaseRemoveAds()` in `js/game.js`, and handle restore/acknowledge. Update the listing ("In-app purchases"), IARC
-  ("digital purchases: yes"), and Data safety (purchase history).
+- **Upload `PixelHunt-1.2.0.aab`** (versionCode 12) to Internal testing *after* 1.1.2's review is settled. It declares
+  `com.android.vending.BILLING`, which unlocks **Monetize → Products → In-app products**. Create the 6 products in
+  `iap-products.md` with the exact IDs (needs a payments/merchant profile), then activate them.
+- **App content:** Ads → **Yes**; Advertising ID → **Yes** (Advertising, Analytics, Fraud prevention);
+  **Data safety** → update from `data-safety.md`; **Content rating** → re-answer with Digital purchases **Yes** (`content-rating-iarc.md`).
+- **Store listing:** "Contains ads" and "In-app purchases ($0.99–$9.99 per item)" labels; new full description in `listing.md`.
+- **AdMob:** link the app to the Play listing once published; set up **Privacy & messaging → GDPR (European regulations)
+  and US state regulations** consent messages (the app shows Google UMP before ads); verify payments.
+- **app-ads.txt:** the repo now serves `https://pixel-hunt-o4vw.onrender.com/app-ads.txt`
+  (`google.com, pub-4049928022565768, DIRECT, f08c47fec0942fa0`). AdMob reads it from the **Website** field of the Play
+  listing's domain. If the listing website is changed to cachebrands.com, put the same line at `https://cachebrands.com/app-ads.txt`.
+- Test purchases with **License testers** on an Internal testing install (not the debug test APK).
+
+### Later
+
 - **Online leaderboard:** currently a disabled stub (local Top 10 only). It would need a backend and a privacy/Data safety update.
 
 ## Notes
 
 - Each new upload needs a higher `versionCode`. Never re-sign with a different upload key without a Play upload-key reset.
-- The `screenshots/` sets come from the real store build (no ad UI) with an automated player. Regenerate with `tools/make_store_shots.py`.
+- The `screenshots/` sets come from the store build in a desktop browser (no ad SDK there, so no ad UI) with an automated player. Regenerate with `tools/make_store_shots.py`.

@@ -44,6 +44,10 @@ with sync_playwright() as p:
         pg.wait_for_timeout(300)
 
     pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(500)
+    if pg.evaluate("document.documentElement.getAttribute('data-store') === '1'"):
+        print('SKIP test_auto_boost: web-only test (drives the placeholder ad layer / no-charge Remove Ads sheet). '
+              'The store build has no ad SDK or Play Billing in a desktop browser, so it shows neither; see test_iap.py.')
+        sys.exit(0)
     ev("localStorage.clear()")
     pg.reload(wait_until='networkidle'); pg.wait_for_timeout(800)
     hide_daily()

@@ -1,6 +1,6 @@
 {
   "name": "pixel-hunt",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "private": true,
   "description": "Pixel Hunt — retro pixel hunting game (web PWA and Android app).",
   "scripts": {
@@ -9,8 +9,10 @@
     "native:apk": "bash tools/build-apk.sh"
   },
   "dependencies": {
+    "@capacitor-community/admob": "8.5.1",
     "@capacitor/app": "^8.1.2",
-    "@capacitor/core": "^8.6.2"
+    "@capacitor/core": "^8.6.2",
+    "@capgo/native-purchases": "8.11.2"
   },
   "devDependencies": {
     "@capacitor/android": "^8.6.2",

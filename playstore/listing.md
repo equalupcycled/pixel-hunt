@@ -1,4 +1,4 @@
-# Pixel Hunt: Google Play store listing (v1.1.2)
+# Pixel Hunt: Google Play store listing (v1.2.0, versionCode 12)
 
 | Field | Value |
 |---|---|
@@ -8,8 +8,8 @@
 | Category | **Arcade** (Play's game categories; "Action" is the alternative) |
 | Tags (pick up to 5 in Console) | Arcade, Shooter, Pixel art, Retro, Casual / Offline |
 | Free or paid | Free |
-| Contains ads | **No** for 1.1.2 (store build ships without an ad SDK). Change to *Yes* when AdMob is added. |
-| In-app purchases | **No** for 1.1.2. Change when Play Billing "Remove Ads" is wired. |
+| Contains ads | **Yes** (1.2.0+: Google AdMob interstitial at game over + optional rewarded ads). Shows the "Contains ads" label. |
+| In-app purchases | **Yes**: **$0.99 – $9.99 per item** (Google Play Billing; products in `iap-products.md`). |
 | Contact email | `hello@cachebrands.com` (Cache Brands company contact; shown publicly on the store listing) |
 | Website | https://pixel-hunt-o4vw.onrender.com/home.html |
 | Privacy policy URL | https://pixel-hunt-o4vw.onrender.com/privacy.html |
@@ -52,7 +52,7 @@ MORE TO DO
 PLAY ANYWHERE
 Works offline, built for one-handed portrait play on phones and tablets. No account and no sign-in. Your progress is saved on your device.
 
-No ads and no in-app purchases in this version.
+Free to play. Contains ads and optional in-app purchases (Remove Ads, Starter Bundle, Auto Reload Forever, cash packs). Ad bonuses are always optional.
 
 Made by Cache Brands LLC.
 ```

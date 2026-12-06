@@ -1,4 +1,5 @@
-# Generate Google Play screenshots from the STORE build (www/, data-store="1": no ads UI) by playing the real
+# Generate Google Play screenshots from the STORE build (www/, data-store="1"). In a desktop browser the store build has no
+# AdMob SDK or Play Billing, so no ads, no placeholder ads and no purchase buttons appear (1.2.0+: real ones only on Android). Plays the real
 # campaign with the QA aim bot and capturing chosen moments.
 # usage: python3 tools/make_store_shots.py URL OUTDIR CSS_W CSS_H DSF PREFIX
 #   phone 1080x1920: 360 640 3     7" tablet 1200x1920: 600 960 2     10" tablet 1600x2560: 800 1280 2

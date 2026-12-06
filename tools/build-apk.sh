@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Build a sideloadable DEBUG APK (web placeholder ads, simulated purchase) for testing: PixelHunt-1.1.2-test.apk
+# Build a sideloadable DEBUG APK for testing: dist/PixelHunt-<version>-test.apk
+# Same as the store build (Play Billing + AdMob) but with Google TEST ads (ADS_TEST=1). Debug-signed, so Play
+# purchases only work once the app is installed from a Play testing track with the same package/signature rules.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export JAVA_HOME="${JAVA_HOME:-/home/box/jdk21}"
@@ -18,7 +20,7 @@ if [ ! -d "$ANDROID_HOME/platforms" ]; then
 fi
 
 cd "$ROOT"
-bash "$ROOT/tools/prepare-native.sh"
+STORE=1 ADS_TEST=1 bash "$ROOT/tools/prepare-native.sh"
 python3 "$ROOT/tools/make-android-icons.py"
 # Keep local.properties out of git; write it for this machine.
 printf 'sdk.dir=%s\n' "$ANDROID_HOME" > "$ROOT/android/local.properties"
@@ -27,6 +29,7 @@ cd "$ROOT/android"
 ./gradlew :app:assembleDebug --no-daemon
 mkdir -p "$ROOT/dist"
 SRC="$ROOT/android/app/build/outputs/apk/debug/app-debug.apk"
-DEST="$ROOT/dist/PixelHunt-1.1.2-test.apk"
+VER="$(node -p "require('$ROOT/package.json').version")"
+DEST="$ROOT/dist/PixelHunt-$VER-test.apk"
 cp -f "$SRC" "$DEST"
 ls -lh "$DEST"

@@ -41,6 +41,7 @@ window.PH_handleBack = function PH_handleBack() {
   if (vis('ov-how')) return tap('btn-how-close');
   if (vis('ov-about')) return tap('btn-about-close');
   if (vis('ov-adfree')) return tap('btn-adfree-cancel');
+  if (vis('ov-store')) return tap('btn-store-close');
   if (vis('ov-daily')) return tap('btn-daily-close');
   if (vis('ov-missions')) return tap('btn-missions-close');
   if (vis('ov-board')) return tap('btn-board-close');

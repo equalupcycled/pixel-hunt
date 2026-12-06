@@ -1136,7 +1136,7 @@ function makeTurret(id, i) {
 }
 function autoReloadDelay() {
   if (Meta.levelOf('perk.auto') > 0) return Meta.val('perk.auto');
-  if (Meta.autoBoostActive()) {
+  if (Meta.save.autoForever || Meta.autoBoostActive()) { // Auto Reload Forever (Play purchase) or 15-min ad boost
     const tr = Meta.track('perk.auto');
     return (tr && tr.val && tr.val[1] != null) ? tr.val[1] : 0.20;
   }
@@ -1906,16 +1906,17 @@ function refreshBoostButtons() {
   const owned = boostOwnedForUi();
   const left = Meta.autoBoostLeft();
   const active = !owned && left > 0;
-  const stamp = (owned ? 'own' : active ? 'on:' + fmtBoostClock(left) : 'offer') + (Meta.isAdFree && Meta.isAdFree() ? ':af' : '');
+  const free = Ads.free();
+  const stamp = (owned ? 'own' : active ? 'on:' + fmtBoostClock(left) : 'offer') + (free ? ':af' : '');
   if (stamp === boostBtnStamp) return;
   boostBtnStamp = stamp;
   document.querySelectorAll('.boost-btn').forEach(b => {
     b.classList.toggle('owned', !!owned);
     b.classList.toggle('on', !!active);
     b.disabled = !!(owned || active);
-    if (owned) b.innerHTML = 'You own Auto Reload';
+    if (owned) b.innerHTML = Meta.save.autoForever ? 'AUTO RELOAD FOREVER' : 'You own Auto Reload';
     else if (active) b.innerHTML = 'AUTO RELOAD ' + fmtBoostClock(left);
-    else b.innerHTML = (Meta.isAdFree && Meta.isAdFree()) ? 'AUTO RELOAD 15 MIN' : '&#9654; AD: Auto Reload 15 min';
+    else b.innerHTML = free ? 'AUTO RELOAD 15 MIN' : '&#9654; AD: Auto Reload 15 min';
   });
 }
 function watchAutoBoost() {
@@ -2559,6 +2560,7 @@ function openShop(from = 'title', keep) {
   else shopFrom = from === 'round' ? 'title' : from; // upgrades are only between runs (title / game over)
   Meta.setMode(shopInf ? 'infinity' : 'campaign');
   if ($('shop-title')) $('shop-title').textContent = shopInf ? 'INFINITY UPGRADES' : 'UPGRADES';
+  if ($('btn-store-s')) $('btn-store-s').classList.toggle('hidden', shopInf || !(window.IAP && IAP.live())); // cash packs fill the Classic wallet
   closeShopDetail();
   ensureShopTabIcons();
   if (!keep) $('shop-list').scrollTop = 0;
@@ -2681,7 +2683,7 @@ function onDeath() {
     $('cont-detail').textContent = 'Resume Round ' + round + ' and keep your score (' + fmt(score) + ').';
     $('cont-note').textContent = 'One continue per run \u00b7 X\'s cleared \u00b7 ' + (fromCkpt ? 'checkpoint run, not ranked' : 'still ranked');
     const cr = $('btn-revive');
-    if (cr) cr.innerHTML = Meta.isAdFree()
+    if (cr) cr.innerHTML = Ads.free()
       ? 'CONTINUE THIS RUN<br><small>KEEP SCORE \u00b7 NO AD</small>'
       : '\u25b6 WATCH AD<br><small>CONTINUE THIS RUN \u00b7 KEEP SCORE</small>';
     show('ov-continue', true);
@@ -2694,7 +2696,7 @@ function declineContinue() { clearInterval(contTimer); show('ov-continue', false
 $('btn-norevive').addEventListener('click', () => { Sfx.click(); declineContinue(); });
 $('btn-revive').addEventListener('click', () => {
   Sfx.click(); clearInterval(contTimer); show('ov-continue', false); reviveUsed = true;
-  Ads.showRewarded().then(ok => { if (ok) revive(); else gameOver(); });
+  Ads.showRewarded({ freeOnFail: true }).then(ok => { if (ok) revive(); else gameOver(); });
 });
 function revive() {
   // Restart the round you lost from the beginning, keeping score, cash earned, and ranked status.
@@ -2761,7 +2763,7 @@ function finalizeDeferredRun(then) {
 }
 
 function showTitleBehindOver() {
-  ['ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree'].forEach(id => show(id, false));
+  ['ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store'].forEach(id => show(id, false));
   paused = false;
   showGameButtons(false);
   titleBrowseMap = null;
@@ -2802,7 +2804,7 @@ function showOver(rank) {
   const dbl = $('btn-double'), left = Meta.doublesLeft();
   dbl.classList.toggle('hidden', earnedShown <= 0);
   dbl.disabled = left <= 0;
-  const adFree = Meta.isAdFree();
+  const adFree = Ads.free();
   dbl.innerHTML = left > 0
     ? ((adFree ? '2X EARNINGS' : '&#9654; WATCH AD: 2X EARNINGS') + `<br><small>+$${fmt(earnedShown)} MORE \u00b7 ${left} LEFT TODAY</small>`)
     : '2X USED UP TODAY<br><small>COMES BACK TOMORROW</small>';
@@ -3001,14 +3003,14 @@ function maybeDaily(auto) {
   });
   $('daily-amt').textContent = '$' + fmt(Meta.dailyAmount(st.day));
   const d2 = $('btn-daily-2x');
-  if (d2) d2.innerHTML = Meta.isAdFree() ? 'CLAIM 2X' : '&#9654; WATCH AD: CLAIM 2X';
+  if (d2) d2.innerHTML = Ads.free() ? 'CLAIM 2X' : '&#9654; WATCH AD: CLAIM 2X';
   show('ov-daily', true);
   return true;
 }
 function claimDaily(mult) {
   const amt = Meta.claimDaily(mult);
   show('ov-daily', false); $('btn-daily').classList.add('hidden');
-  if (amt) { Sfx.buy(); toast('DAILY REWARD', mult > 1 ? (Meta.isAdFree() ? 'DOUBLED!' : 'DOUBLED WITH AD!') : 'COME BACK TOMORROW', amt); }
+  if (amt) { Sfx.buy(); toast('DAILY REWARD', mult > 1 ? (Ads.free() ? 'DOUBLED!' : 'DOUBLED WITH AD!') : 'COME BACK TOMORROW', amt); }
   updateTitle();
 }
 $('btn-daily-claim').addEventListener('click', () => { Sfx.init(); claimDaily(1); });
@@ -3115,7 +3117,7 @@ function cycleInfMap(d) {
   updateInfinity();
 }
 function openInfinityLobby() {
-  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-title'].forEach(id => show(id, false));
+  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-title'].forEach(id => show(id, false));
   paused = false; state = 'title'; targets = []; projs = []; holding = false; drawing = null; showGameButtons(false);
   titleBrowseMap = null;
   Meta.setMode('infinity'); shopInf = true;
@@ -3128,7 +3130,7 @@ function openInfinityLobby() {
 function toTitle() {
   finalizeDeferredRun();
 
-  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-infinity'].forEach(id => show(id, false));
+  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-infinity'].forEach(id => show(id, false));
   paused = false; state = 'title'; targets = []; projs = []; holding = false; drawing = null; showGameButtons(false); Meta.persist();
   titleBrowseMap = null;
   Meta.setMode('campaign'); shopInf = false;
@@ -3670,36 +3672,44 @@ function frame(now) {
   catch (e) { if (++frameErrs === 1 || frameErrs % 300 === 0) { console.error(e); window.PH_ERR && PH_ERR(e); } }
 }
 
-// ---------------- Remove Ads (per-device). Simulated purchase today; swap completeRemoveAdsPurchase later for real billing.
+// ---------------- Remove Ads + Store (Google Play Billing in the Android app; web = no-charge test sheet only)
 function adFreePriceLabel() {
+  if (window.IAP && IAP.live()) return IAP.price('remove_ads');
   const cfg = window.ADFREE_CONFIG || {};
   return cfg.priceLabel || '$2.99';
 }
 function refreshAdFreeUI() {
   const on = !!(Meta.isAdFree && Meta.isAdFree());
+  const off = !window.IAP || IAP.mode === 'off'; // store preview without billing: no purchase buttons
   document.querySelectorAll('.adfree-buy').forEach(b => {
-    b.classList.toggle('hidden', on);
+    b.classList.toggle('hidden', on || off);
     b.textContent = 'REMOVE ADS ' + adFreePriceLabel();
+    b.disabled = !!(window.IAP && IAP.busy);
   });
-  document.querySelectorAll('.adfree-owned').forEach(n => n.classList.toggle('hidden', !on || !!window.ADS_OFF));
-  if (window.ADS_OFF) document.querySelectorAll('.adfree-buy').forEach(b => b.classList.add('hidden'));
+  document.querySelectorAll('.adfree-owned').forEach(n => n.classList.toggle('hidden', !on));
   const sheet = $('ov-adfree');
   if (sheet && on) show('ov-adfree', false);
+  const live = !!(window.IAP && IAP.live());
+  document.querySelectorAll('.store-btn').forEach(b => b.classList.toggle('hidden', !live || (b.id === 'btn-store-s' && shopInf)));
+  if (!live && $('ov-store') && !$('ov-store').classList.contains('hidden')) show('ov-store', false);
+  boostBtnStamp = '';
   refreshBoostButtons();
 }
 function showRemoveAdsConfirm(on) {
   show('ov-adfree', !!on);
 }
-// Single entry point used by every REMOVE ADS button. Later this can open a real checkout instead of the confirm sheet.
+// Single entry point used by every REMOVE ADS button.
 function purchaseRemoveAds() {
   Sfx.init(); Sfx.click();
-  if (window.ADS_OFF) return; // store build: no purchase until Play Billing is wired
   if (Meta.isAdFree()) { refreshAdFreeUI(); return; }
-  showRemoveAdsConfirm(true);
+  if (window.IAP && IAP.live()) { IAP.buy('remove_ads'); return; } // Google Play checkout
+  if (!window.IAP || IAP.mode !== 'simulated') return;              // store preview: nothing to buy
+  showRemoveAdsConfirm(true);                                       // web: no-charge test sheet
 }
-// Called after the player confirms (or, later, after a real payment succeeds).
+// Web-only simulated purchase (never charges). The Android app grants Remove Ads from Google Play in js/iap.js.
 function completeRemoveAdsPurchase() {
   Sfx.init(); Sfx.click();
+  if (window.IAP && IAP.mode === 'native') return false;
   if (!Meta.grantAdFree('simulated')) return false;
   showRemoveAdsConfirm(false);
   refreshAdFreeUI();
@@ -3712,8 +3722,87 @@ function cancelRemoveAdsPurchase() {
   showRemoveAdsConfirm(false);
 }
 
-refreshAdFreeUI();
+const STORE_ART = { starter_bundle: 'bundle', remove_ads: 'noads', auto_reload_forever: 'auto', cash_small: 'cash1', cash_medium: 'cash2', cash_large: 'cash3' };
+function storeIcon(kind) {
+  const c = document.createElement('canvas'); c.width = 12; c.height = 12;
+  const g = c.getContext('2d'), px = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+  if (kind === 'noads') { px(1, 3, 10, 6, '#ffe066'); px(2, 4, 8, 4, '#2b4f8f'); px(3, 5, 1, 2, '#fff'); px(5, 5, 1, 2, '#fff'); px(7, 5, 2, 2, '#fff'); for (let i = 0; i < 12; i++) px(i, 11 - i, 1, 1, '#ff4040'); }
+  else if (kind === 'auto') { px(2, 2, 8, 8, '#7dff7a'); px(3, 3, 6, 6, '#0f1a2e'); px(5, 1, 3, 3, '#7dff7a'); px(5, 5, 2, 2, '#ffe066'); px(1, 9, 3, 2, '#ffe066'); }
+  else if (kind === 'bundle') { px(1, 4, 10, 7, '#e0a800'); px(1, 4, 10, 2, '#ffe066'); px(5, 4, 2, 7, '#ff4040'); px(3, 1, 2, 3, '#ff4040'); px(7, 1, 2, 3, '#ff4040'); }
+  else {
+    const n = kind === 'cash3' ? 3 : kind === 'cash2' ? 2 : 1;
+    for (let i = 0; i < n; i++) { const y = 8 - i * 3; px(1 + i, y, 9, 3, '#2f9e3a'); px(2 + i, y + 1, 7, 1, '#7dff7a'); px(5 + i, y, 1, 3, '#ffe066'); }
+  }
+  return c;
+}
+function renderStore() {
+  const list = $('store-list'); if (!list) return;
+  list.innerHTML = '';
+  if ($('store-bank')) $('store-bank').textContent = '$' + Meta.withMode('campaign', () => Meta.bank()).toLocaleString('en-US');
+  const busy = !!(window.IAP && IAP.busy);
+  IAP.products.forEach(p => {
+    // Owned Auto Reload Forever stays listed as OWNED; owned Remove Ads / Starter Bundle disappear.
+    if (!IAP.visible(p.id) && !(p.id === 'auto_reload_forever' && Meta.save.autoForever)) return;
+    const el = document.createElement('div'); el.className = 'item store-card' + (p.tag ? ' tagged' : ''); el.dataset.id = p.id;
+    const top = document.createElement('div'); top.className = 'item-top';
+    top.appendChild(storeIcon(STORE_ART[p.id]));
+    const mid = document.createElement('div'); mid.className = 'item-mid';
+    const cash = IAP.cashFor(p.id);
+    let ds = p.desc;
+    if (p.id === 'starter_bundle') ds = 'Remove Ads + ' + IAP.money(cash) + ' cash. One time only.';
+    mid.innerHTML = '<div class="nm">' + p.title.toUpperCase() + (p.tag ? ' <span class="store-tag">' + p.tag + '</span>' : '') + '</div>'
+      + (p.mult && p.id !== 'starter_bundle' ? '<div class="store-cash">+' + IAP.money(cash) + '</div>' : '')
+      + '<div class="ds">' + ds + '</div>';
+    top.appendChild(mid); el.appendChild(top);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'pbtn'; b.dataset.buy = p.id;
+    if (p.id === 'auto_reload_forever' && Meta.save.autoForever) { b.textContent = 'OWNED'; b.disabled = true; b.classList.add('max'); }
+    else { b.textContent = IAP.price(p.id); b.disabled = busy; }
+    b.addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.buy(p.id); });
+    el.appendChild(b);
+    list.appendChild(el);
+  });
+  if ($('btn-restore')) $('btn-restore').disabled = busy;
+}
+function openStore() {
+  if (!window.IAP || !IAP.live()) return;
+  Sfx.init(); Sfx.click();
+  IAP.init();
+  renderStore();
+  show('ov-store', true);
+  const pn = document.querySelector('#ov-store .panel'); if (pn) pn.scrollTop = 0;
+}
+function closeStore() {
+  Sfx.click(); show('ov-store', false);
+  refreshAfterPurchase();
+}
+function refreshAfterPurchase() {
+  if ($('ov-shop') && !$('ov-shop').classList.contains('hidden')) openShop(shopFrom || 'title', true);
+  if ($('ov-title') && !$('ov-title').classList.contains('hidden')) updateTitle();
+}
+document.addEventListener('ph-iap-change', () => {
+  perkAuto = autoReloadDelay();
+  refreshAdFreeUI();
+  if ($('ov-store') && !$('ov-store').classList.contains('hidden')) renderStore();
+  refreshAfterPurchase();
+});
+['btn-store-t', 'btn-store-s'].forEach(id => { if ($(id)) $(id).addEventListener('click', openStore); });
+if ($('btn-store-close')) $('btn-store-close').addEventListener('click', closeStore);
+if ($('btn-restore')) $('btn-restore').addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.restore(); });
+// Google UMP "Privacy choices" (shown only where Google says the user must be able to change consent).
+function refreshPrivacyChoices() {
+  const on = !!(Ads.isNative && Ads.privacyOptionsRequired);
+  ['btn-privacy-choices'].forEach(id => { if ($(id)) $(id).classList.toggle('hidden', !on); });
+  document.querySelectorAll('.privacy-choices-sep').forEach(n => n.classList.toggle('hidden', !on));
+}
+document.addEventListener('ph-privacy-options', refreshPrivacyChoices);
+if ($('btn-privacy-choices')) $('btn-privacy-choices').addEventListener('click', () => { Sfx.init(); Sfx.click(); Ads.showPrivacyOptions().then(refreshPrivacyChoices); });
+window.PHToast = (a, b, amt) => toast(a, b, amt);
+
+refreshAdFreeUI(); refreshPrivacyChoices();
 resize(); resetRun(); syncAudio(); toTitle();
+// Android app: Google UMP consent first, then AdMob (ads.js), and Play Billing price/purchase recovery (iap.js).
+if (Ads.isNative) Ads.init();
+if (window.IAP && IAP.mode === 'native') IAP.init();
 
 requestAnimationFrame(frame);
 
@@ -3786,5 +3875,8 @@ window.PH = {
   grantAdFree(src) { const ok = Meta.grantAdFree(src || 'simulated'); refreshAdFreeUI(); return ok; },
   clearAdFree() { Meta.clearAdFree(); refreshAdFreeUI(); },
   purchaseRemoveAds, completeRemoveAdsPurchase, cancelRemoveAdsPurchase, refreshAdFreeUI,
+  openStore, closeStore, renderStore,
+  iapMock(on, opts) { const m = IAP.setMock(on, opts); refreshAdFreeUI(); return m; },
+  get autoForever() { return !!Meta.save.autoForever; },
 };
 })();

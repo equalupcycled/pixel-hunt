@@ -6,6 +6,10 @@ with sync_playwright() as p:
     b = p.chromium.launch(); c = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=3, is_mobile=True, has_touch=True); pg = c.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: m.type == 'error' and errs.append(m.text))
     pg.goto(URL, wait_until='networkidle'); pg.wait_for_timeout(800)
+    if pg.evaluate("document.documentElement.getAttribute('data-store') === '1'"):
+        print('SKIP test_checkpoints: web-only test (drives the placeholder ad layer / no-charge Remove Ads sheet). '
+              'The store build has no ad SDK or Play Billing in a desktop browser, so it shows neither; see test_iap.py.')
+        sys.exit(0)
     ev = pg.evaluate; vis = lambda s: ev(f"!document.querySelector('{s}').classList.contains('hidden')")
     def tap(sel):
         r = ev(f"(()=>{{const e=document.querySelector('{sel}');e.scrollIntoView({{block:'center'}});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()"); pg.touchscreen.tap(*r); pg.wait_for_timeout(500)

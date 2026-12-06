@@ -1,0 +1,140 @@
+# In-app purchases + store UI (1.2.0). usage: python3 tools/test_iap.py URL TAG
+# Web default: store hidden, no real charges (Remove Ads = no-charge test sheet).
+# Mock store (PH.iapMock, no Google, no money): cash packs, Remove Ads, Starter Bundle, Auto Reload Forever,
+# cancel / pending / error toasts, idempotent restore, phone + tablet layout with no overlaps.
+import json, sys
+from playwright.sync_api import sync_playwright
+
+URL = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8799/'
+TAG = sys.argv[2] if len(sys.argv) > 2 else 'local'
+OUT = '/tmp/qa/'
+fails = []
+
+def check(name, ok, info=None):
+    print(('PASS ' if ok else 'FAIL ') + name + ('' if info is None else '  ' + json.dumps(info)))
+    if not ok: fails.append(name)
+
+LAYOUT_JS = """(() => {
+  const vw = innerWidth, vh = innerHeight, bad = [];
+  const panel = document.querySelector('#ov-store .panel').getBoundingClientRect();
+  if (panel.left < -1 || panel.right > vw + 1 || panel.top < -1 || panel.bottom > vh + 1) bad.push('panel off-screen');
+  document.querySelectorAll('#store-list .store-card').forEach(c => {
+    const r = c.getBoundingClientRect(), b = c.querySelector('button').getBoundingClientRect();
+    const top = c.querySelector('.item-top').getBoundingClientRect();
+    if (r.right > panel.right + 1 || r.left < panel.left - 1) bad.push(c.dataset.id + ' card overflow');
+    if (top.bottom > b.top + 1) bad.push(c.dataset.id + ' text overlaps button');
+    if (b.width < 60 || b.height < 40) bad.push(c.dataset.id + ' button too small');
+    if (b.right > r.right + 1) bad.push(c.dataset.id + ' button overflow');
+    if (c.scrollWidth > c.clientWidth + 2) bad.push(c.dataset.id + ' h-scroll');
+  });
+  const x = document.getElementById('btn-store-close').getBoundingClientRect();
+  return { bad, cards: document.querySelectorAll('#store-list .store-card').length, w: vw, h: vh, x: [x.left, x.top] };
+})()"""
+
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    for vp_name, vp in (('phone', {'width': 360, 'height': 740}), ('tablet', {'width': 800, 'height': 1280})):
+        c = b.new_context(viewport=vp, device_scale_factor=2, is_mobile=True, has_touch=True)
+        pg = c.new_page(); errs = []
+        pg.on('pageerror', lambda e: errs.append(str(e)))
+        ev = pg.evaluate
+        def vis(id_): return ev(f"(()=>{{const e=document.getElementById('{id_}');return !!e && !e.classList.contains('hidden');}})()")
+        def tap(sel):
+            r = ev(f"(()=>{{const e=document.querySelector('{sel}');e.scrollIntoView({{block:'center'}});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}})()")
+            pg.touchscreen.tap(*r); pg.wait_for_timeout(250)
+        def bank(): return ev("PH.Meta.withMode('campaign', () => PH.Meta.bank())")
+        def toasts(): return ev("window.__toasts.splice(0)")
+        def settle(): pg.wait_for_function("!IAP.busy", timeout=4000); pg.wait_for_timeout(150)
+
+        pg.goto(URL, wait_until='networkidle'); ev("localStorage.clear()")
+        pg.reload(wait_until='networkidle'); pg.wait_for_timeout(700)
+        ev("document.getElementById('ov-daily').classList.add('hidden')")
+        ev("(() => { window.__toasts=[]; const o=window.PHToast; window.PHToast=(a,b,c)=>{window.__toasts.push(String(a)); o(a,b,c);}; return 1; })()")
+
+        store = ev("document.documentElement.getAttribute('data-store') === '1'")
+        if store and vp_name == 'phone':
+            # Store build in a desktop browser = no AdMob, no Play Billing: no ads, no placeholder ads, no purchase UI.
+            d = ev("({mode: IAP.mode, storeT: !document.getElementById('btn-store-t').classList.contains('hidden'), adfreeT: !document.getElementById('btn-adfree-t').classList.contains('hidden'), noAds: Ads.noAds, free: Ads.free(), adFree: PH.isAdFree(), boost: document.getElementById('btn-auto-boost-t').textContent})")
+            check('store build w/o plugins: mode off, no purchase buttons, no ads, not marked ad-free',
+                  d['mode'] == 'off' and not d['storeT'] and not d['adfreeT'] and d['noAds'] and d['free'] and not d['adFree'] and 'AD:' not in d['boost'], d)
+            d = ev("Promise.all([Ads.showInterstitial(), Ads.showRewarded()]).then(r=>({r, ad: !document.getElementById('ov-ad').classList.contains('hidden')}))")
+            check('store build w/o plugins: rewards granted directly, no placeholder ad', d['r'] == [True, True] and not d['ad'], d)
+            check('store build: IAP.buy refuses without billing', ev("IAP.buy('cash_small')") is False and bank() == 0)
+        if not store and vp_name == 'phone':
+            d = ev("({mode: IAP.mode, storeT: !document.getElementById('btn-store-t').classList.contains('hidden'), adfreeT: !document.getElementById('btn-adfree-t').classList.contains('hidden'), adsOff: window.ADS_OFF, testing: AD_CONFIG.testing, noAds: Ads.noAds})")
+            check('web default: simulated mode, store hidden, Remove Ads test sheet available, placeholder ads',
+                  d['mode'] == 'simulated' and not d['storeT'] and d['adfreeT'] and d['adsOff'] is False and not d['noAds'], d)
+            check('web: IAP.buy refuses outside mock (never charges)', ev("IAP.buy('cash_small')") is False and bank() == 0)
+
+        ev("PH.iapMock(true)")
+        check(vp_name + ': mock store shows $ STORE on title', vis('btn-store-t'))
+        tap('#btn-store-t')
+        check(vp_name + ': store opens', vis('ov-store'))
+        ids = ev("[...document.querySelectorAll('#store-list .store-card')].map(c=>c.dataset.id)")
+        check(vp_name + ': all 6 products listed on a fresh save', ids == ['starter_bundle', 'remove_ads', 'auto_reload_forever', 'cash_small', 'cash_medium', 'cash_large'], ids)
+        L = ev(LAYOUT_JS); check(vp_name + ': store layout fits, no overlaps', not L['bad'], L)
+        pg.screenshot(path=OUT + f'iap-store-{vp_name}-{TAG}.png')
+        amounts = ev("Object.fromEntries(IAP.products.map(p=>[p.id, IAP.cashFor(p.id)]))")
+        print('fresh-save amounts', amounts)
+
+        # cash pack: granted exactly the shown amount, once
+        b0 = bank(); shown = ev("IAP.cashFor('cash_small')")
+        tap('#store-list [data-buy="cash_small"]'); settle()
+        check(vp_name + ': cash_small grants the shown amount', bank() - b0 == shown, {'delta': bank() - b0, 'shown': shown})
+        check(vp_name + ': thanks toast', any('CASH POUCH' in t for t in toasts()))
+
+        # cancel / pending / error / product-missing states: nothing granted, toast shown
+        for outcome, word in (('cancel', 'CANCELLED'), ('pending', 'PENDING'), ('error', 'UNAVAILABLE')):
+            b1 = bank(); ev(f"IAP.setMock(true, {{next: '{outcome}'}})")
+            tap('#store-list [data-buy="cash_medium"]'); settle()
+            t = toasts()
+            check(f'{vp_name}: {outcome} -> no grant + toast', bank() == b1 and any(word in x for x in t), t)
+
+        # starter bundle: Remove Ads + cash, then hidden; Remove Ads card gone too
+        b2 = bank(); st = ev("IAP.cashFor('starter_bundle')")
+        tap('#store-list [data-buy="starter_bundle"]'); settle()
+        d = ev("({adFree: PH.isAdFree(), ids: [...document.querySelectorAll('#store-list .store-card')].map(c=>c.dataset.id), owned: PH.Meta.save.iap.owned})")
+        check(vp_name + ': starter bundle = ad-free + cash, bundle & Remove Ads hidden after',
+              d['adFree'] and bank() - b2 == st and 'starter_bundle' not in d['ids'] and 'remove_ads' not in d['ids'], d)
+
+        # auto reload forever
+        tap('#store-list [data-buy="auto_reload_forever"]'); settle()
+        d = ev("({af: PH.autoForever, delay: PH.autoReloadDelay(), btn: document.querySelector('#store-list [data-buy=auto_reload_forever]').textContent, boost: document.getElementById('btn-auto-boost-t').textContent, inf: PH.Meta.withMode('infinity', () => PH.Meta.ownsAutoReload())})")
+        check(vp_name + ': Auto Reload Forever: perk active in every mode, OWNED, boost button says so',
+              d['af'] and d['delay'] >= 0 and d['btn'] == 'OWNED' and 'FOREVER' in d['boost'] and d['inf'], d)
+
+        # restore is idempotent (no double cash for the starter bundle)
+        b3 = bank(); ev("IAP.restore()"); settle()
+        t = toasts()
+        check(vp_name + ': restore re-lists owned items without double grants', bank() == b3 and any('RESTORED' in x for x in t), {'toasts': t})
+        # reinstall: wipe the save, restore brings non-consumables back
+        ev("PH.Meta.save.adFree=false; PH.Meta.save.autoForever=false; PH.Meta.save.iap={owned:{},tokens:[]}; PH.Meta.persist()")
+        ev("IAP.restore()"); settle()
+        d = ev("({adFree: PH.isAdFree(), af: PH.autoForever})")
+        check(vp_name + ': restore after data loss re-grants Remove Ads + Auto Reload Forever', d['adFree'] and d['af'], d)
+
+        # ad-free: no interstitial, rewarded free
+        d = ev("Promise.all([Ads.showInterstitial(), Ads.showRewarded()]).then(r=>({r, ad: !document.getElementById('ov-ad').classList.contains('hidden')}))")
+        check(vp_name + ': ad-free => interstitial skipped, rewarded free, no ad layer', d['r'] == [True, True] and not d['ad'], d)
+
+        # +$ from the Upgrades sheet; hidden in Infinity
+        tap('#btn-store-close')
+        ev("PH.openShop('weapons')"); pg.wait_for_timeout(300)
+        check(vp_name + ': +$ shown in Classic upgrades', vis('btn-store-s'))
+        pg.screenshot(path=OUT + f'iap-shop-plus-{vp_name}-{TAG}.png')
+        tap('#btn-store-s'); check(vp_name + ': +$ opens store over upgrades', vis('ov-store') and vis('ov-shop'))
+        L = ev(LAYOUT_JS); check(vp_name + ': owned-state store layout ok', not L['bad'], L)
+        pg.screenshot(path=OUT + f'iap-store-owned-{vp_name}-{TAG}.png')
+        tap('#btn-store-close'); check(vp_name + ': closing store returns to upgrades', vis('ov-shop') and not vis('ov-store'))
+        wallet = ev("(()=>{const w=document.getElementById('shop-wallet').getBoundingClientRect(), b=document.getElementById('btn-store-s').getBoundingClientRect(), a=document.querySelector('#shop-wallet .wallet-amt').getBoundingClientRect(); return {inside: b.right<=w.right+1 && b.left>=w.left-1, overlap: a.right > b.left + 1}})()")
+        check(vp_name + ': +$ fits in wallet bar without overlapping the amount', wallet['inside'] and not wallet['overlap'], wallet)
+        ev("PH.openInfShop()"); pg.wait_for_timeout(300)
+        check(vp_name + ': +$ hidden in Infinity upgrades', not vis('btn-store-s'))
+        ev("PH.iapMock(false)"); ev("PH.toTitle()")
+        check(vp_name + ': mock off -> store hidden again', not vis('btn-store-t') and not vis('ov-store'))
+        check(vp_name + ': no page errors', not errs, errs)
+        c.close()
+    b.close()
+
+print('RESULT', 'FAIL ' + ', '.join(fails) if fails else 'ALL PASS')
+sys.exit(1 if fails else 0)

@@ -1,4 +1,4 @@
-# IARC content rating questionnaire: suggested answers (Pixel Hunt 1.1.2)
+# IARC content rating questionnaire: suggested answers (Pixel Hunt 1.2.0)
 
 Play Console → Policy → App content → Content ratings → Start questionnaire. Email: hello@cachebrands.com (the developer contact email).
 Category: **Game**.
@@ -16,11 +16,11 @@ Category: **Game**.
 | Sexual content / nudity | No | |
 | Language / profanity / crude humor | No | Player can type a 12-char name for the LOCAL Top 10 only; it is never sent anywhere. |
 | Controlled substances (drugs, alcohol, tobacco) | No | |
-| Gambling / simulated gambling | **No** | No loot boxes and no real-money items. Daily rewards are fixed. |
-| Users can interact or exchange content (chat, UGC) | **No** | No online features in 1.1.2. Score sharing goes through the OS share sheet. |
+| Gambling / simulated gambling | **No** | No loot boxes or random paid rewards. Paid items (Remove Ads, Starter Bundle, Auto Reload Forever, fixed cash packs) always give exactly what they show. Daily rewards are fixed. |
+| Users can interact or exchange content (chat, UGC) | **No** | No online features. Score sharing goes through the OS share sheet. |
 | Shares user location | No | |
-| Digital purchases | **No** for 1.1.2 (answer **Yes** once Remove Ads billing ships) | |
-| Ads | No for 1.1.2 | Ads are declared separately under App content. |
+| Digital purchases | **Yes** (1.2.0+) | One-time Google Play in-app products, $0.99–$9.99 each. See iap-products.md. |
+| Ads | Yes (1.2.0+) | Google AdMob; also declared under App content → Ads. |
 | Unrestricted internet access (browser) | No | It only opens a few fixed links in the external browser. |
 
 **Expected result:** ESRB **E10+** (Fantasy Violence) or Everyone, PEGI **7** (mild violence), USK 6, ClassInd 10.

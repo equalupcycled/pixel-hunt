@@ -3,27 +3,29 @@
 // Native (Capacitor + @capacitor-community/admob): uses real AdMob ads automatically.
 // >>> Put your real AdMob IDs in AD_CONFIG below (see README "Ads / AdMob"). <<<
 'use strict';
-// One-time "Remove Ads" purchase. Today this is a simulated confirm sheet (no charge).
-// Real billing can later replace purchaseRemoveAds() / completeRemoveAdsPurchase() in js/game.js.
+// Web (pixel-hunt-o4vw.onrender.com, home-screen PWA): placeholder ads only, never real ads, never real charges.
+// Android app (Capacitor + @capacitor-community/admob 8.x): real AdMob ads after Google UMP consent.
+//   Release build (tools/build-release.sh): html data-store="1"  -> real ad units, testing OFF.
+//   Debug test APK (tools/build-apk.sh):     data-ads-test="1"  -> Google test ads (isTesting) on the real units.
+// Remove Ads / Starter Bundle (Meta.isAdFree) hides interstitials and makes every rewarded benefit free.
+
+// Remove Ads price label; js/iap.js replaces it with Google's localized price when Play Billing answers.
 window.ADFREE_CONFIG = {
   priceLabel: '$2.99',
-  mode: 'simulated',
+  mode: 'simulated', // web only: confirm sheet, no charge. The Android app uses Google Play Billing (js/iap.js).
 };
 
 window.AD_CONFIG = {
-  // true = Google's official TEST ad units. Set false only with your real IDs, for release builds.
-  testing: true,
+  testing: document.documentElement.getAttribute('data-ads-test') === '1', // test ads only in the debug APK
   interstitialSeconds: 5,      // web placeholder countdown before "close" appears
   rewardedSeconds: 5,          // web placeholder rewarded length
+  showTimeoutMs: 120000,       // safety net: never leave the game waiting forever on a native ad
   admob: {
-    // App IDs go in native config (AndroidManifest.xml / Info.plist), not here. See README.
+    // App ID lives in android/app/src/main/res/values/strings.xml (admob_app_id) + AndroidManifest meta-data.
+    appId: 'ca-app-pub-4049928022565768~3903971313',
     android: {
-      interstitial: 'ca-app-pub-3940256099942544/1033173712', // TEST - replace
-      rewarded:     'ca-app-pub-3940256099942544/5224354917', // TEST - replace
-    },
-    ios: {
-      interstitial: 'ca-app-pub-3940256099942544/4411468910', // TEST - replace
-      rewarded:     'ca-app-pub-3940256099942544/1712485313', // TEST - replace
+      interstitial: 'ca-app-pub-4049928022565768/6230751754', // game over
+      rewarded:     'ca-app-pub-4049928022565768/2012964281', // continue, 2X earnings, daily 2X, Auto Reload 15 min
     },
   },
 };
@@ -31,38 +33,106 @@ window.AD_CONFIG = {
 window.Ads = (() => {
   const cfg = window.AD_CONFIG;
   const cap = window.Capacitor;
-  const AdMob = cap && cap.isNativePlatform && cap.isNativePlatform() && cap.Plugins && cap.Plugins.AdMob;
-  const platform = cap && cap.getPlatform ? cap.getPlatform() : 'web';
-  const ids = () => cfg.admob[platform === 'ios' ? 'ios' : 'android'];
-  let ready = false;
-  // Play Store build without an ad SDK wired (html data-store="1", set by tools/prepare-native.sh STORE=1):
-  // show NO ads at all (no placeholder "ads"), grant rewards directly, and hide the not-yet-real Remove Ads purchase.
+  const native = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
+  const AdMob = native && cap.Plugins && cap.Plugins.AdMob;
+  const ids = () => cfg.admob.android;
   const storeBuild = document.documentElement.getAttribute('data-store') === '1';
-  window.ADS_OFF = !!(storeBuild && !AdMob);
+  // A store/native build that somehow has no ad SDK (e.g. the www/ store preview in a desktop browser):
+  // show no ads at all (not even placeholders) and grant rewards directly.
+  const noAds = !!((storeBuild || native) && !AdMob);
+  window.ADS_OFF = false; // legacy flag (1.1.x store build); ads are real in 1.2.0+
 
-  async function init() {
-    if (!AdMob || ready) return;
-    try {
-      await AdMob.initialize({ initializeForTesting: cfg.testing });
-      ready = true;
-    } catch (e) { console.warn('AdMob init failed', e); }
+  let ready = false, initP = null, canRequest = true, privacyRequired = false, consentStatus = 'UNKNOWN';
+  let loaded = { inter: false, reward: false }, loading = { inter: null, reward: null };
+  let fs = null; // current fullscreen ad waiter {kind, earned, done}
+
+  const adFree = () => !!(window.Meta && Meta.isAdFree && Meta.isAdFree());
+  const notify = (a, b) => { try { if (typeof window.PHToast === 'function') window.PHToast(a, b || '', 0); } catch (e) {} };
+
+  // ---------- consent (Google UMP) + init ----------
+  async function consent() {
+    let info = await AdMob.requestConsentInfo({});
+    if (info && info.isConsentFormAvailable && info.status === 'REQUIRED') info = await AdMob.showConsentForm();
+    consentStatus = (info && info.status) || 'UNKNOWN';
+    privacyRequired = !!(info && info.privacyOptionsRequirementStatus === 'REQUIRED');
+    canRequest = !(info && info.canRequestAds === false);
+    document.dispatchEvent(new CustomEvent('ph-privacy-options', { detail: { required: privacyRequired } }));
+  }
+  function listen() {
+    const on = (ev, fn) => { try { AdMob.addListener(ev, fn); } catch (e) {} };
+    const end = kind => () => { if (fs && fs.kind === kind) fs.finish(); };
+    on('interstitialAdDismissed', end('inter'));
+    on('interstitialAdFailedToShow', end('inter'));
+    on('onRewardedVideoAdReward', () => { if (fs && fs.kind === 'reward') fs.earned = true; });
+    on('onRewardedVideoAdDismissed', end('reward'));
+    on('onRewardedVideoAdFailedToShow', end('reward'));
+  }
+  function init() {
+    if (!AdMob) return Promise.resolve();
+    if (initP) return initP;
+    initP = (async () => {
+      try { await consent(); } catch (e) { console.warn('UMP consent failed', e); }
+      try {
+        await AdMob.initialize({ initializeForTesting: cfg.testing });
+        listen();
+        ready = true;
+        if (!adFree()) { preload('inter'); preload('reward'); }
+      } catch (e) { console.warn('AdMob init failed', e); }
+    })();
+    return initP;
+  }
+  function preload(kind) {
+    if (!ready || !canRequest || loaded[kind]) return Promise.resolve(loaded[kind]);
+    if (loading[kind]) return loading[kind];
+    const opts = { adId: kind === 'inter' ? ids().interstitial : ids().rewarded, isTesting: cfg.testing };
+    loading[kind] = (kind === 'inter' ? AdMob.prepareInterstitial(opts) : AdMob.prepareRewardVideoAd(opts))
+      .then(() => (loaded[kind] = true), e => { console.warn(kind + ' load failed', e); return (loaded[kind] = false); })
+      .finally(() => { loading[kind] = null; });
+    return loading[kind];
+  }
+  // Wait for the ad's Dismissed / FailedToShow event (the plugin's show() resolves when the ad OPENS).
+  function waitClose(kind) {
+    return new Promise(resolve => {
+      const w = { kind, earned: false, done: false };
+      w.finish = () => { if (w.done) return; w.done = true; clearTimeout(w.t); fs = null; resolve(w); };
+      w.t = setTimeout(w.finish, cfg.showTimeoutMs);
+      fs = w;
+    });
   }
 
   // ---------- native (AdMob) ----------
   async function nativeInterstitial() {
     try {
       await init();
-      await AdMob.prepareInterstitial({ adId: ids().interstitial, isTesting: cfg.testing });
+      if (!ready || !canRequest || adFree()) return true;
+      if (!(await preload('inter'))) return true;
+      loaded.inter = false;
+      const closed = waitClose('inter');
       await AdMob.showInterstitial();
-    } catch (e) { console.warn('interstitial failed', e); }
+      await closed;
+    } catch (e) { console.warn('interstitial failed', e); if (fs) fs.finish(); }
+    preload('inter');
+    return true;
   }
-  async function nativeRewarded() {
+  // Resolves true only when the user earned the reward AND closed the ad (back in the game).
+  async function nativeRewarded(opts) {
+    let w = null;
     try {
       await init();
-      await AdMob.prepareRewardVideoAd({ adId: ids().rewarded, isTesting: cfg.testing });
-      const reward = await AdMob.showRewardVideoAd();
-      return !!reward; // plugin resolves with the reward item when the user earned it
-    } catch (e) { console.warn('rewarded failed', e); return false; }
+      if (adFree()) return true;
+      if (!ready || !canRequest) return true; // no ad can be requested (consent/SDK): benefit is free
+      if (!(await preload('reward'))) {
+        if (opts && opts.freeOnFail) return true;
+        notify('NO AD AVAILABLE', 'Try again in a moment');
+        return false;
+      }
+      loaded.reward = false;
+      const closed = waitClose('reward');
+      AdMob.showRewardVideoAd().then(r => { if (r && fs && fs.kind === 'reward') fs.earned = true; }, () => {});
+      w = await closed;
+    } catch (e) { console.warn('rewarded failed', e); if (fs) fs.finish(); }
+    preload('reward');
+    return !!(w && w.earned);
   }
 
   // ---------- web placeholder ----------
@@ -110,19 +180,29 @@ window.Ads = (() => {
 
   return {
     isNative: !!AdMob,
+    get noAds() { return noAds; },
+    get testing() { return cfg.testing; },
+    get consentStatus() { return consentStatus; },
+    get privacyOptionsRequired() { return privacyRequired; },
     init,
+    /** true when ads are not shown at all here (ad-free purchase, or a store build without the SDK). */
+    free: () => noAds || adFree(),
     rewardedAvailable: () => true,
+    /** Google UMP "Privacy choices" form (EEA/UK etc.). */
+    async showPrivacyOptions() {
+      if (!AdMob) return false;
+      try { await init(); await AdMob.showPrivacyOptionsForm(); await consent(); return true; }
+      catch (e) { console.warn('privacy options failed', e); return false; }
+    },
     /** Interstitial between death and game over. Resolves when closed. */
     showInterstitial() {
-      if (window.ADS_OFF) return Promise.resolve(true);
-      if (window.Meta && Meta.isAdFree && Meta.isAdFree()) return Promise.resolve(true);
+      if (noAds || adFree()) return Promise.resolve(true);
       return AdMob ? nativeInterstitial() : webAd({ seconds: cfg.interstitialSeconds, rewarded: false });
     },
-    /** Rewarded ad. Resolves true if the user earned the reward. */
-    showRewarded() {
-      if (window.ADS_OFF) return Promise.resolve(true);
-      if (window.Meta && Meta.isAdFree && Meta.isAdFree()) return Promise.resolve(true);
-      return AdMob ? nativeRewarded() : webAd({ seconds: cfg.rewardedSeconds, rewarded: true });
+    /** Rewarded ad. Resolves true if the user earned the reward. opts.freeOnFail: grant if no ad could load. */
+    showRewarded(opts) {
+      if (noAds || adFree()) return Promise.resolve(true);
+      return AdMob ? nativeRewarded(opts) : webAd({ seconds: cfg.rewardedSeconds, rewarded: true });
     },
   };
 })();

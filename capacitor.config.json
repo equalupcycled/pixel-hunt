@@ -13,6 +13,12 @@
   "plugins": {
     "SystemBars": {
       "insetsHandling": "disable"
+    },
+    "AdMob": {
+      "appIdAndroid": "ca-app-pub-4049928022565768~3903971313",
+      "interstitialAndroid": "ca-app-pub-4049928022565768/6230751754",
+      "rewardedAndroid": "ca-app-pub-4049928022565768/2012964281",
+      "note": "The plugin reads the app ID from AndroidManifest meta-data (@string/admob_app_id); unit IDs are used from js/ads.js. Test ads only in the debug APK (data-ads-test)."
     }
   }
 }

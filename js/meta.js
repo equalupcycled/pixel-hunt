@@ -17,6 +17,9 @@ window.Meta = (() => {
     infByMap: {},
     autoBoostUntil: 0,
     adFree: false, adFreeSession: '',
+    // v1.2.0 Google Play purchases (per device; Restore Purchases re-grants non-consumables from Google).
+    autoForever: false,
+    iap: { owned: {}, tokens: [] },
   });
   function merge(d, s) { for (const k in s) { if (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && d[k] && typeof d[k] === 'object') merge(d[k], s[k]); else d[k] = s[k]; } return d; }
   let save = def();
@@ -79,6 +82,11 @@ window.Meta = (() => {
       if (save.adFreeSession == null) save.adFreeSession = '';
       else save.adFreeSession = String(save.adFreeSession || '');
       save.v = Math.max(save.v || 2, 9);
+      // Purchases (1.2.0): owned non-consumables + purchase tokens already granted (idempotent grants).
+      if (!save.iap || typeof save.iap !== 'object') save.iap = { owned: {}, tokens: [] };
+      if (!save.iap.owned || typeof save.iap.owned !== 'object' || Array.isArray(save.iap.owned)) save.iap.owned = {};
+      if (!Array.isArray(save.iap.tokens)) save.iap.tokens = [];
+      save.autoForever = !!save.autoForever;
       // v9 -> v10: Infinity wallet/upgrades/equip are per map. Shared v4-v9 progress
       // moves to Meadow, or to the only Infinity map the player actually ran if that's trackable.
       save.infByMap = save.infByMap || {};
@@ -411,7 +419,8 @@ window.Meta = (() => {
   function autoBoostActive() { return autoBoostLeft() > 0; }
   function grantAutoBoost() { save.autoBoostUntil = now() + boostMs; persist(); return save.autoBoostUntil; }
   function clearAutoBoost() { save.autoBoostUntil = 0; persist(); }
-  function ownsAutoReload() { return levelOf('perk.auto') > 0; }
+  function ownsAutoReload() { return levelOf('perk.auto') > 0 || !!save.autoForever; }
+  function grantAutoForever(source) { save.autoForever = true; save.iap.owned.auto_reload_forever = String(source || 'iap'); persist(); return true; }
 
   if (save.equip && !hasMap(save.equip.map)) {
     const owned = E.MAPS.filter(m => hasMap(m.id));
@@ -419,7 +428,7 @@ window.Meta = (() => {
   }
 
 
-  const isAdFree = () => !!save.adFree || !!window.ADS_OFF; // ADS_OFF: store build with no ad SDK yet
+  const isAdFree = () => !!save.adFree;
   function grantAdFree(source) {
     save.adFree = true;
     save.adFreeSession = String(source || 'simulated');
@@ -428,6 +437,42 @@ window.Meta = (() => {
   }
   function clearAdFree() { save.adFree = false; save.adFreeSession = ''; persist(); }
 
+  // ---------- Google Play purchases: idempotent grants ----------
+  // Every purchase token is granted at most once (cash packs can be re-delivered by Google until consumed).
+  const IAP_TOKENS_MAX = 200;
+  function iapGranted(token) { return !!token && save.iap.tokens.indexOf(String(token)) >= 0; }
+  function iapMark(token) {
+    if (!token) return;
+    save.iap.tokens.push(String(token));
+    if (save.iap.tokens.length > IAP_TOKENS_MAX) save.iap.tokens.splice(0, save.iap.tokens.length - IAP_TOKENS_MAX);
+  }
+  function iapOwns(id) { return !!save.iap.owned[id]; }
+  // Cash always lands in the Classic (campaign) wallet, whichever mode is open.
+  function addCampaignCash(n) { withMode('campaign', () => addBank(n)); }
+  // Apply one purchase. Returns {granted, cash} (granted=false when this token/entitlement was already applied).
+  function grantPurchase(id, token, cash) {
+    const src = token ? 'play:' + String(token).slice(0, 12) : 'iap';
+    if (token && iapGranted(token)) return { granted: false, cash: 0 };
+    let granted = false, paid = 0;
+    if (id === 'remove_ads') {
+      if (!save.adFree) granted = true;
+      save.adFree = true; save.adFreeSession = src; save.iap.owned.remove_ads = src;
+    } else if (id === 'auto_reload_forever') {
+      if (!save.autoForever) granted = true;
+      save.autoForever = true; save.iap.owned.auto_reload_forever = src;
+    } else if (id === 'starter_bundle') {
+      if (!save.iap.owned.starter_bundle) { granted = true; paid = Math.max(0, Math.round(cash || 0)); addCampaignCash(paid); }
+      save.iap.owned.starter_bundle = src;
+      if (!save.adFree) granted = true;
+      save.adFree = true; save.adFreeSession = save.adFreeSession || src;
+    } else if (/^cash_/.test(id)) {
+      paid = Math.max(0, Math.round(cash || 0)); addCampaignCash(paid); granted = paid > 0;
+    } else return { granted: false, cash: 0 };
+    iapMark(token);
+    persist();
+    return { granted, cash: paid };
+  }
+
   return {
     get save() { return save; }, persist, track, val, maxed, costOf, totalBought, cheapestNext, anyAffordable, buy,
     eligible, owns, hasTurret, hasMap, isCleared, markCleared, clearProgress, equipWeapon, mountTurret, buyCosmetic, selectMap,
@@ -435,7 +480,7 @@ window.Meta = (() => {
     MT, ACH, missionText, missionReward, progressOf, startRun, event, endRun, takeNotices,
     dailyStatus, dailyAmount, claimDaily, doublesLeft, useDouble,
     now, setNow, AUTO_BOOST_MS, setAutoBoostMs, autoBoostUntil, autoBoostLeft, autoBoostActive, grantAutoBoost, clearAutoBoost, ownsAutoReload,
-    isAdFree, grantAdFree, clearAdFree,
+    isAdFree, grantAdFree, clearAdFree, grantAutoForever, grantPurchase, iapGranted, iapOwns, cheapestNextCampaign: () => withMode('campaign', () => cheapestNext()),
     reset() { save = def(); mode = 'campaign'; while (save.missions.length < 3) save.missions.push(newMission()); persist(); },
   };
 })();

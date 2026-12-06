@@ -132,8 +132,11 @@ with sync_playwright() as p:
     if not o.get('title'): fails.append('title not visible behind game over, %r' % o)
     if not o.get('hasX') or 'x-close' not in (o.get('xClass') or ''): fails.append('missing X close, %r' % o)
     if not o.get('overHasX'): fails.append('ov-over missing has-x')
-    for k in ('again', 'menu', 'shop', 'share', 'board', 'adfree'):
+    # Store build in a desktop browser: no Play Billing, so no Remove Ads button (it must NOT show there).
+    store = pg.evaluate("document.documentElement.getAttribute('data-store') === '1'")
+    for k in ('again', 'menu', 'shop', 'share', 'board') + (() if store else ('adfree',)):
         if not o.get(k): fails.append('missing %s button, %r' % (k, o))
+    if store and o.get('adfree'): fails.append('store build shows a Remove Ads button without billing, %r' % o)
     if '200' not in (o.get('earned') or ''): fails.append('earnings missing, %r' % o.get('earned'))
     if 'GAME OVER' not in (o.get('goTitle') or ''): fails.append('title text, %r' % o.get('goTitle'))
 

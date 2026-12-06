@@ -27,6 +27,11 @@
 
         </activity>
 
+        <!-- Google Mobile Ads (AdMob) app ID: required before the SDK initializes -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="@string/admob_app_id" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -41,4 +46,6 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Google Play Billing (also merged from the billing library) -->
+    <uses-permission android:name="com.android.vending.BILLING" />
 </manifest>

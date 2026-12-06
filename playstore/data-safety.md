@@ -1,30 +1,48 @@
-# Google Play Data safety form: answers for Pixel Hunt 1.1.2
+# Google Play Data safety form: answers for Pixel Hunt 1.2.0 (versionCode 12)
 
-Basis (audited in code, Nov 20 2026): the store build (`STORE=1`, `data-store="1"`) has **no ad SDK, no analytics, no
-crash reporter, no Play Billing, and no account system**. The online leaderboard is a disabled stub
-(`js/leaderboard.js`, `online.enabled: false`), and the game makes no network requests. Progress, settings, and Top 10
-names are stored only in the WebView's local storage on the device. The only Android permission is `INTERNET`, used to
-open external links (privacy policy, terms, web version) in the browser. Sharing a score uses the Android system share
-sheet, so the user chooses the target app and Pixel Hunt itself transmits nothing.
+Basis (audited in code, Dec 5 2026): the Android store build (`STORE=1`, `data-store="1"`) now includes the
+**Google Mobile Ads SDK** (`@capacitor-community/admob` 8.5.1, Google UMP consent) and **Google Play Billing**
+(`@capgo/native-purchases` 8.11.2, Play Billing Library 9.1). There is still **no analytics SDK, no crash reporter
+of our own, no account system, and no server of ours**. The online leaderboard is a disabled stub. Progress,
+settings, Top 10 names, and purchase records are stored only in the WebView's local storage on the device.
+Merged permissions: `INTERNET`, `ACCESS_NETWORK_STATE`, `com.android.vending.BILLING`,
+`com.google.android.gms.permission.AD_ID` (+ AdMob's `ACCESS_ADSERVICES_*` attribution permissions).
+
+The data below is collected by **Google SDKs inside the app** (Google Mobile Ads, Play Billing), which Play counts as
+collection by the app. Cache Brands receives none of it directly (AdMob reports are aggregated).
+
+## Overview answers
 
 | Question | Answer |
 |---|---|
-| Does your app collect or share any of the required user data types? | **No** |
-| Is all of the user data collected by your app encrypted in transit? | Not applicable (nothing collected). If the form forces an answer, **Yes**: all links are HTTPS and cleartext is disabled. |
-| Do you provide a way for users to request that their data is deleted? | Not applicable (no data leaves the device). Users can clear it via Settings → Apps → Pixel Hunt → Storage → Clear storage, or by uninstalling. This is documented in the privacy policy. |
-| Data shared with third parties | None |
+| Does your app collect or share any of the required user data types? | **Yes** |
+| Is all of the user data collected by your app encrypted in transit? | **Yes** (Google SDKs use HTTPS/TLS) |
+| Do you provide a way for users to request that their data is deleted? | **Yes / see policy**: on-device data is deleted by clearing app storage or uninstalling. Ad data held by Google is managed via advertising-ID reset/delete and My Ad Center; this is linked in privacy.html. Purchases stay on the Google account (Google Play's own deletion process). |
 | Committed to Play Families Policy | No (not designed for children; see target-audience.md) |
 | Independent security review | No |
 
-Result on the store page: **"No data collected · No data shared with third parties."**
+## Data types
 
-## Must update BEFORE shipping a version with ads or billing
+| Category → type | Collected | Shared | Ephemeral? | Required or optional | Purposes |
+|---|---|---|---|---|---|
+| **Device or other IDs** (advertising ID, app-set ID) | Yes | **Yes** (Google AdMob) | No | Required for ads (user can reset/delete the ad ID; consent-gated personalization) | Advertising or marketing, Analytics, Fraud prevention, security, and compliance |
+| **App activity → App interactions** (ad views, taps, rewarded completion) | Yes | **Yes** (Google AdMob) | No | Required | Advertising or marketing, Analytics, Fraud prevention |
+| **App info and performance → Diagnostics** (ad SDK performance) | Yes | **Yes** (Google AdMob) | No | Required | Analytics, Fraud prevention, App functionality |
+| **App info and performance → Crash logs** (Google Mobile Ads SDK crash info) | Yes | Yes (Google) | No | Required | Analytics, App functionality |
+| **Location → Approximate location** (derived from IP by AdMob) | Yes | **Yes** (Google AdMob) | No | Required | Advertising or marketing, Fraud prevention |
+| **Financial info → Purchase history** (Play Billing order ID / token / product) | Yes | No | No | Optional (only if you buy) | App functionality |
 
-When AdMob (`@capacitor-community/admob`) and/or Play Billing are added, change the answers to **Yes, collects/shares**:
+Not collected: name, email, contacts, precise location, photos, messages, health, payment card data (Google Play
+processes payments; the app never sees card details), web history, installed apps.
 
-- **Device or other IDs** (advertising ID): collected **and** shared (AdMob), purposes Advertising/marketing, Analytics, Fraud prevention.
-- **App activity → App interactions**, **App info and performance → Crash logs / Diagnostics**: collected and shared by the Google Mobile Ads SDK, purposes Advertising, Analytics, Fraud prevention.
-- **Approximate location** (derived from IP by AdMob): collected and shared, purpose Advertising.
-- **Financial info → Purchase history** (Play Billing): collected, purpose App functionality. Google processes payment details; the app never sees card data.
-- Encrypted in transit: Yes. Ad personalization is optional and consent-gated via Google UMP (GDPR/US states).
-- Also add the `com.google.android.gms.permission.AD_ID` permission, answer "Yes" to the advertising-ID declaration in App content, flip "Contains ads" to Yes, and update `privacy.html` (its Ads/Purchases sections already describe this future state).
+Sharing note: data sent to Google as a **service provider/processor** for ads and billing. If you declare AdMob as a
+processor, Play allows "not shared"; the conservative answer above marks the AdMob data types as **shared**, which
+matches Google's own AdMob Data safety guidance for the advertising ID.
+
+## Result on the store page (expected)
+
+"This app may share these data types with third parties: Device or other IDs, App activity, App info and performance,
+Location" · "This app may collect: Financial info (purchase history), ..." · "Data is encrypted in transit" ·
+"You can request that data be deleted".
+
+Keep these answers in sync with privacy.html and the AdMob/Play Billing SDK versions in package.json.

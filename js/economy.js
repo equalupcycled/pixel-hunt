@@ -190,7 +190,9 @@
   // Late-game Perks: expensive, genuinely helpful, and distinct from Gear (Eye, Focus, Lucky Feather, Bounty, gadgets).
   // In Infinity these are not capped — extendVal keeps growing the bonus.
   const PERKS = [
-    { id: 'perk.auto', name: 'Auto Reload', icon: 'auto', w: 3.2, req: 28,
+    // Auto Reload is NOT sold for coins (shop:false): get it from the auto_reload_forever Play purchase or the 15-min
+    // rewarded-ad boost. The track stays so those (level-1 speed) and grandfathered saves with perk.auto > 0 keep working.
+    { id: 'perk.auto', name: 'Auto Reload', icon: 'auto', w: 3.2, req: 28, shop: false,
       val: [0, 0.20, 0.12, 0.06, 0.02, 0],
       desc: (v, l) => !l ? 'When your gun is empty it reloads for you. The laser vents itself when it overheats; the bow nocks itself.'
         : v <= 0.001 ? 'Auto reload / vent / nock instantly when empty' : `Auto reload / vent / nock ${v.toFixed(2)}s after empty` },
@@ -226,7 +228,7 @@
       desc: (v, l) => !l ? 'Time automatically slows when you are one X from game over, and during every boss round.' : `World runs at ${Math.round(v * 100)}% speed on your last X and on bosses` },
   ];
   PERKS.forEach(g => TRACKS.push(Object.assign({ group: 'perk' }, g)));
-  const TOTAL_LEVELS = TRACKS.reduce((a, t) => a + t.val.length - 1, 0);
+  const TOTAL_LEVELS = TRACKS.filter(t => t.shop !== false).reduce((a, t) => a + t.val.length - 1, 0); // coin-shop levels only
 
   // ---------- prices ----------
   // cost = BASE x weight x (1 + 3%/track level) x CURVE[upgrades owned]

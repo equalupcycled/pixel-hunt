@@ -2385,7 +2385,7 @@ function tabCanFor(tab) {
   if (tab === 'gear') return ECON.TRACKS.some(t => isGearOnly(t) && trackAffordable(t));
   if (tab === 'weapons') return ECON.TRACKS.some(t => (t.group === 'weapon' || t.id === 'loadout') && trackAffordable(t));
   if (tab === 'turrets') return ECON.TRACKS.some(t => (t.group === 'turret' || t.id === 'turret.slots') && trackAffordable(t));
-  if (tab === 'perks') return ECON.TRACKS.some(t => t.group === 'perk' && trackAffordable(t));
+  if (tab === 'perks') return ECON.TRACKS.some(t => t.group === 'perk' && t.shop !== false && trackAffordable(t));
   if (tab === 'style' && !shopInf) {
     const eq = Meta.activeEquip();
     return ECON.SKINS.some(s => !Meta.save.cosm.includes(s.id) && Meta.bank() >= s.cost)
@@ -2638,7 +2638,7 @@ function openShop(from = 'title', keep) {
     const nte = document.createElement('div'); nte.className = 'note';
     nte.textContent = 'Late-game perks. Big costs, big help — they work with every gun (including laser vent and bow nock). In Infinity they keep leveling with no cap.';
     list.appendChild(nte);
-    ECON.TRACKS.filter(t => t.group === 'perk').forEach(t => list.appendChild(trackItem(t)));
+    ECON.TRACKS.filter(t => t.group === 'perk' && t.shop !== false).forEach(t => list.appendChild(trackItem(t))); // Auto Reload: Store / ad boost only
   } else if (shopTab === 'style') {
     const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Cosmetic only: fixed prices.'; list.appendChild(n);
     const mk = (kind, it, preview) => {

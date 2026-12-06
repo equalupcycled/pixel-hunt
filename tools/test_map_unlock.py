@@ -155,7 +155,7 @@ with sync_playwright() as p:
     fails = []
     f = R['fresh']
     if f.get('v') != 10: fails.append('fresh schema not v10, %r' % f)
-    if f.get('total') != 329: fails.append('TOTAL_LEVELS not 329, %r' % f)
+    if f.get('total') != 324: fails.append('TOTAL_LEVELS not 324 (329 minus 5 Auto Reload levels, no longer sold for coins), %r' % f)
     if f.get('mapTracks'): fails.append('map tracks still exist, %r' % f)
     if f.get('mapsTab'): fails.append('MAPS tab still in the shop')
     if f.get('flashlightNeeds') != 'night' or f.get('flashlightNeedsOld'): fails.append('flashlight still uses map purchase needs, %r' % f)

@@ -1,6 +1,6 @@
 # In-app purchases + store UI (1.2.0). usage: python3 tools/test_iap.py URL TAG
 # Web default: store hidden, no real charges (Remove Ads = no-charge test sheet).
-# Mock store (PH.iapMock, no Google, no money): cash packs, Remove Ads, Starter Bundle, Auto Reload Forever,
+# Mock store (PH.iapMock, no Google, no money): cash packs, Remove Ads, Starter Bundle, Auto Reload Forever (Auto Reload is not sold for coins),
 # cancel / pending / error toasts, idempotent restore, phone + tablet layout with no overlaps.
 import json, sys
 from playwright.sync_api import sync_playwright
@@ -97,7 +97,29 @@ with sync_playwright() as p:
         check(vp_name + ': starter bundle = ad-free + cash, bundle & Remove Ads hidden after',
               d['adFree'] and bank() - b2 == st and 'starter_bundle' not in d['ids'] and 'remove_ads' not in d['ids'], d)
 
-        # auto reload forever
+        # Auto Reload is no longer sold for coins (perk.auto shop:false); other perks still are
+        d = ev("""(() => { document.getElementById('ov-store').classList.add('hidden'); PH.openShop('perks');
+          const items = [...document.querySelectorAll('#shop-list .item')].map(e => (e.dataset.id || '') + '|' + ((e.querySelector('.nm') || {}).textContent || ''));
+          const r = PH.Meta.withMode('campaign', () => { const t = ECON.TRACKS.find(x => x.id === 'perk.auto');
+            PH.Meta.setBank(1e9); return { eligible: PH.Meta.eligible(t), buy: PH.Meta.buy('perk.auto'), lv: PH.Meta.levelOf('perk.auto') }; });
+          const inf = PH.Meta.withMode('infinity', () => ({ eligible: PH.Meta.eligible(ECON.TRACKS.find(x => x.id === 'perk.auto')), buy: PH.Meta.buy('perk.auto') }));
+          PH.Meta.withMode('campaign', () => PH.Meta.setBank(0));
+          return { items, r, inf, total: ECON.TOTAL_LEVELS, delay: PH.autoReloadDelay(),
+                   boost: document.getElementById('btn-auto-boost-t').textContent }; })()""")
+        check(vp_name + ': coin shop: no Auto Reload perk (Classic + Infinity), other perks listed, ad-boost offer unchanged',
+              not any('auto reload' in x.lower() or 'perk.auto' in x for x in d['items']) and any('speed loader' in x.lower() for x in d['items'])
+              and not d['r']['eligible'] and not d['r']['buy'] and d['r']['lv'] == 0 and not d['inf']['buy']
+              and d['total'] == 324 and d['delay'] < 0 and 'auto reload 15 min' in d['boost'].lower(), d)
+        # grandfathered save: perk.auto bought with coins before 1.2.x keeps working
+        d = ev("""(() => { PH.Meta.save.lv['perk.auto'] = 2; PH.Meta.persist(); PH.refreshAdFreeUI();
+          const r = { delay: PH.autoReloadDelay(), owns: PH.Meta.ownsAutoReload(), boost: document.getElementById('btn-auto-boost-t').textContent,
+                      total: PH.Meta.totalBought() };
+          PH.Meta.save.lv['perk.auto'] = 0; PH.Meta.persist(); PH.refreshAdFreeUI(); r.after = PH.autoReloadDelay(); return r; })()""")
+        check(vp_name + ': grandfathered perk.auto level 2 keeps auto reload (0.12s) and shows owned',
+              abs(d['delay'] - 0.12) < 1e-9 and d['owns'] and 'own Auto Reload' in d['boost'] and d['after'] < 0, d)
+        ev("PH.toTitle()"); tap('#btn-store-t')
+
+        # auto reload forever (Play purchase) is the paid way to get it
         tap('#store-list [data-buy="auto_reload_forever"]'); settle()
         d = ev("({af: PH.autoForever, delay: PH.autoReloadDelay(), btn: document.querySelector('#store-list [data-buy=auto_reload_forever]').textContent, boost: document.getElementById('btn-auto-boost-t').textContent, inf: PH.Meta.withMode('infinity', () => PH.Meta.ownsAutoReload())})")
         check(vp_name + ': Auto Reload Forever: perk active in every mode, OWNED, boost button says so',

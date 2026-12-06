@@ -360,7 +360,7 @@ function plan() {
   const lv = {}; E.TRACKS.forEach(t => lv[t.id] = 0);
   let n = 0, equip = 'shotgun', newest = 'shotgun', est = avg(lv, equip);
   const steps = [];
-  const avail = t => lv[t.id] < t.val.length - 1 && n >= (t.req || 0) && (!t.needs || lv[t.needs]);
+  const avail = t => t.shop !== false && lv[t.id] < t.val.length - 1 && n >= (t.req || 0) && (!t.needs || lv[t.needs]);
   while (n < E.TOTAL_LEVELS) {
     const all = E.TRACKS.filter(avail);
     let pick = all.find(t => t.unlock);
@@ -447,7 +447,7 @@ function planInf(maxBuys) {
   let n = 0, equip = 'shotgun', newest = 'shotgun', est = avg(lv, equip);
   const steps = [];
   const maxed = t => E.cappedTrack(t) ? lv[t.id] >= t.val.length - 1 : false;
-  const avail = t => !maxed(t) && t.group !== 'map' && n >= (t.req || 0) && (!t.needs || lv[t.needs]);
+  const avail = t => t.shop !== false && !maxed(t) && t.group !== 'map' && n >= (t.req || 0) && (!t.needs || lv[t.needs]);
   while (steps.length < maxBuys) {
     const all = E.TRACKS.filter(avail);
     if (!all.length) break;
@@ -706,7 +706,7 @@ function maxedLv() { const lv = {}; E.TRACKS.forEach(t => lv[t.id] = t.group ===
 function cheapPlan(maxN, opts) {
   const lv = emptyLv();
   let n = 0, newest = 'shotgun';
-  const avail = t => lv[t.id] < t.val.length - 1 && n >= (t.req || 0) && (!t.needs || lv[t.needs]) && ((opts && opts.perks) || t.group !== 'perk');
+  const avail = t => t.shop !== false && lv[t.id] < t.val.length - 1 && n >= (t.req || 0) && (!t.needs || lv[t.needs]) && ((opts && opts.perks) || t.group !== 'perk');
   while (n < maxN && n < E.TOTAL_LEVELS) {
     const all = E.TRACKS.filter(avail);
     if (!all.length) break;

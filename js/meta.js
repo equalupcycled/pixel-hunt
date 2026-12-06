@@ -164,12 +164,14 @@ window.Meta = (() => {
   function withMode(m, fn) { const prev = mode; setMode(m); try { return fn(); } finally { mode = prev; } }
   const track = id => E.TRACKS.find(t => t.id === id);
   const levelOf = id => levels()[id] || 0;
-  const totalBought = () => E.TRACKS.reduce((a, t) => a + (levels()[t.id] | 0), 0);
+  // Coin-shop levels only: grandfathered perk.auto levels (no longer sold) don't move prices or the x/N owned count.
+  const totalBought = () => E.TRACKS.reduce((a, t) => a + (t.shop === false ? 0 : (levels()[t.id] | 0)), 0);
   const maxed = t => {
     if (isInf()) return E.cappedTrack(t) && levelOf(t.id) >= t.val.length - 1;
     return levelOf(t.id) >= t.val.length - 1;
   };
   const eligible = t => {
+    if (t.shop === false) return false; // not sold for coins (perk.auto: Play purchase / ad boost only)
     if (isInf() && t.group === 'map') return false;
     if (totalBought() < (t.req || 0)) return false;
     if (t.needsMap && !hasMap(t.needsMap)) return false;

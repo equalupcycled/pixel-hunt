@@ -394,7 +394,7 @@ with sync_playwright() as p:
     if R.get('shop_classic') and 'CLASSIC' not in (R['shop_classic'].get('sub') or ''): fails.append('classic shop not labeled, %r' % R.get('shop_classic'))
     if R.get('shop_classic') and R['shop_classic'].get('mapsVis'): fails.append('classic shop still has a MAPS tab, %r' % R.get('shop_classic'))
     if R.get('prices', {}).get('mapTracks'): fails.append('map tracks still purchasable, %r' % R.get('prices'))
-    if R.get('prices', {}).get('totalLevels') not in (329, None): fails.append('TOTAL_LEVELS expected 329, %r' % R.get('prices'))
+    if R.get('prices', {}).get('totalLevels') not in (324, None): fails.append('TOTAL_LEVELS expected 324, %r' % R.get('prices'))
     if R.get('shop_infinity_from_title'):
         s = R['shop_infinity_from_title']
         if 'INFINITY' not in (s.get('sub') or ''): fails.append('infinity shop not labeled, %r' % s)

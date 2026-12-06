@@ -12,7 +12,7 @@ then create the products, then activate them. A merchant/payments profile is req
 |---|---|---|---|---|
 | `remove_ads` | Non-consumable (acknowledged, never consumed) | **$2.99** | Remove Ads | No more ads between runs, and every ad bonus (continue, 2X earnings, daily 2X, Auto Reload 15 min) is free. One-time purchase. |
 | `starter_bundle` | Non-consumable, one per account | **$4.99** | Starter Bundle | Remove Ads plus a cash pouch worth 4x your next upgrade (at least $20,000), in your Classic wallet. One-time offer; the amount grows with your progress. |
-| `auto_reload_forever` | Non-consumable | **$3.99** | Auto Reload Forever | Your gun reloads itself in every mode, forever (Auto Reload perk, level 1 speed or your own higher level). One-time purchase. |
+| `auto_reload_forever` | Non-consumable | **$3.99** | Auto Reload Forever | Your gun reloads itself in every mode, forever (Auto Reload, 0.20 s after empty). Auto Reload is not sold for coins; this or the 15-min ad boost are the only ways to get it. One-time purchase. |
 | `cash_small` | Consumable (consumed after granting) | **$0.99** | Cash Pouch | In-game cash for your Classic wallet worth about one upgrade (1x your next upgrade, at least $5,000). The amount grows with your progress. |
 | `cash_medium` | Consumable | **$4.99** | Cash Sack | In-game cash for your Classic wallet: 6x your next upgrade (at least $30,000), about 20% more per dollar. The amount grows with your progress. |
 | `cash_large` | Consumable | **$9.99** | Cash Vault | In-game cash for your Classic wallet: 14x your next upgrade (at least $75,000), about 40% more per dollar. The amount grows with your progress. |

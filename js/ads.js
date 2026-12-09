@@ -34,12 +34,16 @@ window.Ads = (() => {
   const cfg = window.AD_CONFIG;
   const cap = window.Capacitor;
   const native = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const AdMob = native && cap.Plugins && cap.Plugins.AdMob;
+  // iOS app (tools/prepare-native.sh IOS=1 -> html data-ios="1"): NO ads at all. AdMob is not even compiled into the iOS
+  // project (capacitor.config.json ios.includePlugins), and this guard keeps the JS side inert too.
+  const iosBuild = document.documentElement.hasAttribute('data-ios')
+    || !!(cap && cap.getPlatform && cap.getPlatform() === 'ios');
+  const AdMob = native && !iosBuild && cap.Plugins && cap.Plugins.AdMob;
   const ids = () => cfg.admob.android;
   const storeBuild = document.documentElement.getAttribute('data-store') === '1';
-  // A store/native build that somehow has no ad SDK (e.g. the www/ store preview in a desktop browser):
+  // A store/native build that somehow has no ad SDK (e.g. the www/ store preview in a desktop browser, or iOS):
   // show no ads at all (not even placeholders) and grant rewards directly.
-  const noAds = !!((storeBuild || native) && !AdMob);
+  const noAds = !!((storeBuild || native || iosBuild) && !AdMob);
   window.ADS_OFF = false; // legacy flag (1.1.x store build); ads are real in 1.2.0+
 
   let ready = false, initP = null, canRequest = true, privacyRequired = false, consentStatus = 'UNKNOWN';

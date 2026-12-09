@@ -678,3 +678,7 @@ h2.gold, #go-title.gold { color: #ffe066; }
 #ov-store .store-note { color: #9fc4ff; line-height: 1.4; }
 .shop-wallet .wallet-plus { margin-left: 8px; padding: 4px 8px; font-size: 13px; background: #2f9e3a; flex: 0 0 auto; }
 .store-btn.pbtn.small { background: #2f9e3a; }
+
+/* iOS app (html[data-ios], tools/prepare-native.sh IOS=1): no "Get the app" link (it points at the Android download page). */
+html[data-ios] .title-legal-links a[href="home.html"],
+html[data-ios] .title-legal-links a[href="home.html"] + span { display: none; }

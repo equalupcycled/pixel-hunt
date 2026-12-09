@@ -24,12 +24,16 @@ window.IAP_PRODUCTS = [
 window.IAP = (() => {
   const cap = window.Capacitor;
   const native = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
-  const NP = native && ((cap.Plugins && cap.Plugins.NativePurchases) || (cap.registerPlugin && cap.registerPlugin('NativePurchases')));
+  // iOS app (html data-ios="1"): NO in-app purchases. NativePurchases (StoreKit) is not compiled into the iOS project and
+  // registerPlugin() would otherwise hand back a dead proxy, so the iOS build never touches it: IAP.mode === 'off'.
+  const iosBuild = document.documentElement.hasAttribute('data-ios')
+    || !!(cap && cap.getPlatform && cap.getPlatform() === 'ios');
+  const NP = native && !iosBuild && ((cap.Plugins && cap.Plugins.NativePurchases) || (cap.registerPlugin && cap.registerPlugin('NativePurchases')));
   const storeBuild = document.documentElement.getAttribute('data-store') === '1';
   const P = Object.fromEntries(window.IAP_PRODUCTS.map(p => [p.id, p]));
   const INAPP = 'inapp';
   // native = Google Play Billing; simulated = web (Remove Ads no-charge sheet only); off = store preview w/o billing
-  const baseMode = NP ? 'native' : ((storeBuild || native) ? 'off' : 'simulated');
+  const baseMode = NP ? 'native' : ((storeBuild || native || iosBuild) ? 'off' : 'simulated');
   let mock = null; // tests: { next: 'ok'|'cancel'|'pending'|'error'|'owned', owned: Set, n }
   const prices = {};
   let busy = false, inited = null, supported = null;

@@ -20,5 +20,16 @@
       "rewardedAndroid": "ca-app-pub-8973868878563106/3985355650",
       "note": "The plugin reads the app ID from AndroidManifest meta-data (@string/admob_app_id); unit IDs are used from js/ads.js. Test ads only in the debug APK (data-ads-test)."
     }
+  },
+  "ios": {
+    "backgroundColor": "#0d1b2a",
+    "contentInset": "never",
+    "allowsLinkPreview": false,
+    "scrollEnabled": false,
+    "limitsNavigationsToAppBoundDomains": false,
+    "includePlugins": [
+      "@capacitor/app"
+    ],
+    "note": "iOS 1.2.0 ships with NO ads and NO in-app purchases: only @capacitor/app is included, so AdMob and NativePurchases (StoreKit) are never compiled in. No GADApplicationIdentifier, no ATT."
   }
 }

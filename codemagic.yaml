@@ -1,0 +1,72 @@
+# Codemagic CI for Pixel Hunt (iOS). Setup steps John/the agent must do in the Codemagic UI: see appstore/README.md.
+# iOS 1.2.0 ships with NO ads and NO in-app purchases (AdMob + native-purchases are not compiled into the iOS project).
+workflows:
+  ios-release:
+    name: Pixel Hunt iOS release (TestFlight)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    # Name of the App Store Connect API key integration in Codemagic: Teams > Integrations > Developer Portal.
+    # It must be created with EXACTLY this name (see appstore/README.md).
+    integrations:
+      app_store_connect: CacheBrandsASC
+    environment:
+      node: 22.14.0            # Capacitor 8 needs Node 22+
+      xcode: latest            # Capacitor 8 needs Xcode 26+; Apple also requires the current iOS SDK for uploads
+      ios_signing:             # automatic signing through the CacheBrandsASC API key (creates/fetches the distribution
+        distribution_type: app_store   # certificate + App Store provisioning profile)
+        bundle_identifier: com.cachebrands.pixelhunt
+      vars:
+        BUNDLE_ID: com.cachebrands.pixelhunt
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+    scripts:
+      - name: Install npm dependencies
+        script: |
+          node --version
+          npm ci
+      - name: Build iOS web bundle (no ads / no IAP) and run npx cap sync ios
+        script: |
+          # tools/ios-sync.sh = IOS=1 tools/prepare-native.sh + `npx cap sync ios` + AdMob-config scrub + static checks
+          bash tools/ios-sync.sh
+      - name: Set up code signing settings on Xcode project
+        script: |
+          xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT"
+      - name: Set build number = latest TestFlight build + 1
+        script: |
+          # Looks the app up by bundle id, so the only prerequisite is that the app record exists in App Store Connect.
+          APP_STORE_APPLE_ID=$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json \
+            | python3 -c 'import json,sys; a=json.load(sys.stdin); print(a[0]["id"] if a else "")')
+          if [ -z "$APP_STORE_APPLE_ID" ]; then
+            echo "ERROR: no App Store Connect app with bundle id $BUNDLE_ID. Create it first (appstore/README.md step 3)." >&2
+            exit 1
+          fi
+          echo "App Store Connect app id: $APP_STORE_APPLE_ID"
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" 2>/dev/null | tail -n 1 | tr -dc '0-9')
+          LATEST=${LATEST:-0}   # no TestFlight build yet
+          NEW=$((LATEST + 1))
+          echo "Latest TestFlight build: $LATEST -> using build number $NEW"
+          python3 - "$CM_BUILD_DIR/ios/App/App.xcodeproj/project.pbxproj" "$NEW" <<'PY'
+          import re, sys
+          p, n = sys.argv[1], sys.argv[2]
+          s = open(p).read()
+          s, k = re.subn(r'CURRENT_PROJECT_VERSION = [^;]+;', 'CURRENT_PROJECT_VERSION = %s;' % n, s)
+          assert k >= 2, 'CURRENT_PROJECT_VERSION not found'
+          open(p, 'w').write(s)
+          print('set CURRENT_PROJECT_VERSION =', n, 'in', k, 'build configurations')
+          PY
+      - name: Build ipa for distribution
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration            # uses the CacheBrandsASC integration above
+        submit_to_testflight: true   # upload to App Store Connect and submit to TestFlight beta review
+        # beta_groups:               # optional: names of TestFlight groups that get the build once it passes beta review
+        #   - Internal testers
+        # submit_to_app_store: false # App Store review is submitted by hand in App Store Connect for the first release

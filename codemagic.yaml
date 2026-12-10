@@ -70,3 +70,57 @@ workflows:
         # beta_groups:               # optional: names of TestFlight groups that get the build once it passes beta review
         #   - Internal testers
         # submit_to_app_store: false # App Store review is submitted by hand in App Store Connect for the first release
+
+  # App Review screen recording (Guideline 2.1 request). Simulator only: no signing, no App Store Connect upload.
+  # Builds the same IOS=1 (no ads / no IAP) app for the newest iPhone simulator, records the screen with
+  # `simctl io recordVideo` while an XCUITest (tools/review-recording) launches the app and plays a run.
+  ios-sim-recording:
+    name: Pixel Hunt iOS simulator recording (App Review video)
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'review-recording'
+          include: true
+          source: true
+      cancel_previous_builds: true
+    environment:
+      node: 22.14.0
+      xcode: latest
+    scripts:
+      - name: Install npm dependencies
+        script: npm ci
+      - name: Build iOS web bundle (no ads / no IAP) and cap sync ios
+        script: bash tools/ios-sync.sh
+      - name: Add XCUITest target (CI checkout only)
+        script: |
+          gem list -i xcodeproj >/dev/null || gem install xcodeproj --user-install
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          ruby tools/review-recording/add_uitest_target.rb
+      - name: Build for simulator, record video while the UI test plays
+        script: bash tools/review-recording/run.sh
+        ignore_failure: true
+      - name: Package recording
+        script: |
+          OUT="$CM_BUILD_DIR/review-out"; mkdir -p "$OUT"
+          if [ -f "$OUT/raw.mp4" ]; then
+            cp "$OUT/raw.mp4" "$OUT/pixelhunt-review.mp4"
+          fi
+          PKG="$OUT/PixelHuntReviewVideo.app"; mkdir -p "$PKG"
+          cp "$OUT"/*.mp4 "$OUT"/*.log "$OUT"/*.txt "$PKG"/ 2>/dev/null || true
+          printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.cachebrands.pixelhunt.reviewvideo</string><key>CFBundleName</key><string>PixelHuntReviewVideo</string><key>CFBundleShortVersionString</key><string>1.2.0</string><key>CFBundleVersion</key><string>1</string></dict></plist>\n' > "$PKG/Info.plist"
+          ls -laR "$OUT" | head -50
+    artifacts:
+      - review-out/pixelhunt-review.mp4
+      - review-out/*.log
+      - review-out/*.txt
+      - review-out/PixelHuntReviewVideo.app
+    publishing:
+      email:
+        recipients:
+          - dowdyboy1992-qhj8xm@mail.grokbot.com
+        notify:
+          success: true
+          failure: true

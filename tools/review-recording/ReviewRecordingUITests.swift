@@ -1,0 +1,214 @@
+// App Review screen recording driver for Pixel Hunt (iOS, no ads / no IAP build).
+// Runs in the iPhone Simulator on Codemagic (workflow ios-sim-recording) while `simctl io recordVideo` records.
+// Plays the game like a person would: launch from the Home Screen, claim the daily reward, open HOW TO PLAY,
+// start a run, aim at moving animals (found from screenshots), pause/resume, let the run end, then show the
+// results screen, UPGRADES, the title screen and Credits.
+import XCTest
+import UIKit
+import CoreGraphics
+import ObjectiveC
+
+final class ReviewRecordingUITests: XCTestCase {
+    let app = XCUIApplication(bundleIdentifier: "com.cachebrands.pixelhunt")
+    var W: CGFloat = 402, H: CGFloat = 874
+    var t0 = Date()
+
+    func log(_ s: String) { NSLog("PHREC %.1fs %@", Date().timeIntervalSince(t0), s) }
+
+    // Don't let XCTest wait for "app idle" before every tap: the game canvas animates forever.
+    static func disableQuiescence() {
+        guard let cls = NSClassFromString("XCUIApplicationProcess") else { return }
+        for name in ["waitForQuiescenceIncludingAnimationsIdle:", "waitForQuiescenceIncludingAnimationsIdle:isPreEvent:"] {
+            let sel = NSSelectorFromString(name)
+            guard let m = class_getInstanceMethod(cls, sel) else { continue }
+            if name.hasSuffix("isPreEvent:") {
+                let blk: @convention(block) (AnyObject, Bool, Bool) -> Void = { _, _, _ in }
+                method_setImplementation(m, imp_implementationWithBlock(blk))
+            } else {
+                let blk: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }
+                method_setImplementation(m, imp_implementationWithBlock(blk))
+            }
+        }
+    }
+
+    func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+
+    func tapPt(_ x: CGFloat, _ y: CGFloat) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)).tap()
+    }
+
+    func btn(_ pred: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: pred)).firstMatch }
+
+    @discardableResult
+    func tapButton(_ pred: String, _ fx: CGFloat? = nil, _ fy: CGFloat? = nil, timeout: Double = 4) -> Bool {
+        let b = btn(pred)
+        if b.waitForExistence(timeout: timeout) {
+            let f = b.frame
+            if f.width > 0 && f.height > 0 && f.midY > 0 && f.midY < H {
+                tapPt(f.midX, f.midY); log("tap [\(pred)] at \(Int(f.midX)),\(Int(f.midY))"); return true
+            }
+        }
+        if let fx = fx, let fy = fy { tapPt(fx * W, fy * H); log("tap [\(pred)] fallback \(fx),\(fy)") }
+        else { log("missing [\(pred)]") }
+        return false
+    }
+
+    func exists(_ pred: String) -> Bool { btn(pred).exists }
+
+    // ---- vision: find a moving animal in the sky from two screenshots ----
+    struct Frame { let w: Int; let h: Int; let px: [UInt8]; let t: Date }
+    let cell: CGFloat = 4
+
+    func grab() -> Frame? {
+        let t = Date()
+        guard let cg = XCUIScreen.main.screenshot().image.cgImage else { return nil }
+        let w = Int(W / cell), h = Int(H / cell)
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ok: Bool = px.withUnsafeMutableBytes { ptr -> Bool in
+            guard let ctx = CGContext(data: ptr.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .none
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        return ok ? Frame(w: w, h: h, px: px, t: t) : nil
+    }
+
+    /// Centroid (points) of the biggest cluster of pixels that changed between a and b and are not sky/cloud in `cur`.
+    func blob(_ a: Frame, _ b: Frame, cur: Frame) -> CGPoint? {
+        let y0 = Int(0.15 * CGFloat(a.h)), y1 = Int(0.72 * CGFloat(a.h))
+        var xs: [Int] = [], ys: [Int] = []
+        for y in y0..<y1 {
+            for x in 0..<a.w {
+                let i = (y * a.w + x) * 4
+                let d = abs(Int(a.px[i]) - Int(b.px[i])) + abs(Int(a.px[i+1]) - Int(b.px[i+1])) + abs(Int(a.px[i+2]) - Int(b.px[i+2]))
+                if d <= 60 { continue }
+                let r = Int(cur.px[i]), g = Int(cur.px[i+1]), bl = Int(cur.px[i+2])
+                if bl > r + 40 { continue }                 // sky
+                if r > 190 && g > 190 && bl > 190 { continue } // cloud / white text
+                xs.append(x); ys.append(y)
+            }
+        }
+        if xs.count < 3 { return nil }
+        var best = (0, 0, 0)
+        for i in 0..<xs.count {
+            var n = 0
+            for j in 0..<xs.count where abs(xs[j] - xs[i]) < 8 && abs(ys[j] - ys[i]) < 8 { n += 1 }
+            if n > best.0 { best = (n, xs[i], ys[i]) }
+        }
+        if best.0 < 3 { return nil }
+        var sx = 0, sy = 0, n = 0
+        for j in 0..<xs.count where abs(xs[j] - best.1) < 10 && abs(ys[j] - best.2) < 10 { sx += xs[j]; sy += ys[j]; n += 1 }
+        return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
+    }
+
+    /// Hunt for `seconds`: shoot at whatever moves. Returns shots fired.
+    func hunt(seconds: Double) -> Int {
+        let end = Date().addingTimeInterval(seconds)
+        var shots = 0, lag = 0.35
+        while Date() < end {
+            guard let a = grab() else { pause(0.2); continue }
+            pause(0.05)
+            guard let b = grab() else { continue }
+            guard let pb = blob(a, b, cur: b) else { pause(0.15); continue }
+            var target = pb
+            if let pa = blob(b, a, cur: a) {          // where it was in frame a
+                let dt = b.t.timeIntervalSince(a.t)
+                let vx = (pb.x - pa.x) / CGFloat(dt), vy = (pb.y - pa.y) / CGFloat(dt)
+                if abs(pb.x - pa.x) < 60 && abs(pb.y - pa.y) < 60 {
+                    let since = Date().timeIntervalSince(b.t) + lag
+                    target.x += max(-70, min(70, vx * CGFloat(since)))
+                    target.y += max(-70, min(70, vy * CGFloat(since)))
+                }
+            }
+            target.x = max(8, min(W - 8, target.x)); target.y = max(0.15 * H, min(0.72 * H, target.y))
+            let ts = Date()
+            tapPt(target.x, target.y); shots += 1
+            lag = 0.7 * lag + 0.3 * min(1.0, Date().timeIntervalSince(ts))
+        }
+        return shots
+    }
+
+    override func setUp() {
+        continueAfterFailure = true
+        Self.disableQuiescence()
+    }
+
+    func testReviewRecording() throws {
+        executionTimeAllowance = 600
+        t0 = Date()
+        let screen = XCUIScreen.main.screenshot().image
+        W = screen.size.width; H = screen.size.height
+        log("screen \(W)x\(H) scale \(screen.scale)")
+
+        // 1. Home Screen, then open Pixel Hunt from its icon (fallback: launch).
+        XCUIDevice.shared.press(.home)
+        pause(3)
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = springboard.icons["Pixel Hunt"]
+        if icon.waitForExistence(timeout: 5) && icon.isHittable {
+            icon.tap(); log("tapped Home Screen icon")
+            app.activate()
+        } else {
+            log("icon not hittable, launching"); app.launch()
+        }
+        pause(5)   // launch screen + web view load
+
+        // 2. Daily reward (first launch of the day).
+        tapButton("label BEGINSWITH 'CLAIM'", 0.46, 0.58, timeout: 6)
+        pause(2.5)
+
+        // 3. HOW TO PLAY, then close it.
+        if tapButton("label CONTAINS 'HOW TO PLAY'", 0.534, 0.839) {
+            pause(4)
+            tapButton("label == 'Close'", 0.93, 0.06)
+            pause(1.5)
+        }
+
+        // 4. Free Auto Reload boost (no ad in this build) and PLAY.
+        tapButton("label CONTAINS 'AUTO RELOAD'", 0.5, 0.71)
+        pause(2)
+        tapButton("label == 'PLAY'", 0.5, 0.592)
+        pause(2.5)
+
+        // 5. Play: hunt for a while, show the pause menu, keep hunting.
+        var shots = hunt(seconds: 22)
+        log("shots so far \(shots)")
+        if tapButton("label == 'Pause'", 0.93, 0.12, timeout: 2) {
+            pause(2.5)
+            tapButton("label == 'RESUME'", 0.5, 0.45)
+            pause(1)
+        }
+        shots += hunt(seconds: 22)
+        log("total shots \(shots)")
+
+        // 6. Stop shooting so three animals get away and the run ends.
+        let deadline = Date().addingTimeInterval(75)
+        var ended = false
+        while Date() < deadline {
+            pause(2)
+            if exists("label BEGINSWITH 'NO THANKS'") || exists("label == 'SAVE SCORE'") || exists("label == 'PLAY AGAIN'") { ended = true; break }
+        }
+        log("run ended: \(ended)")
+        pause(1.5)
+        if exists("label BEGINSWITH 'NO THANKS'") { tapButton("label BEGINSWITH 'NO THANKS'"); pause(2) }
+        if btn("label == 'SAVE SCORE'").waitForExistence(timeout: 3) { pause(1.5); tapButton("label == 'SAVE SCORE'"); }
+        pause(4)   // results screen
+
+        // 7. Upgrades shop from the results screen, back, then title screen and Credits.
+        if tapButton("label == 'UPGRADES'", timeout: 3) {
+            pause(3.5)
+            tapButton("label == 'Close'", 0.93, 0.06)
+            pause(2)
+        }
+        tapButton("label == 'TITLE'", timeout: 3)
+        pause(2.5)
+        if tapButton("label == 'Credits'", 0.661, 0.925, timeout: 3) {
+            pause(4)
+            tapButton("label == 'Close'", 0.93, 0.06)
+        }
+        pause(2.5)
+        log("done")
+    }
+}

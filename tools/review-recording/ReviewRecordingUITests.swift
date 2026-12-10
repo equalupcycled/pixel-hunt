@@ -16,19 +16,30 @@ final class ReviewRecordingUITests: XCTestCase {
     func log(_ s: String) { NSLog("PHREC %.1fs %@", Date().timeIntervalSince(t0), s) }
 
     // Don't let XCTest wait for "app idle" before every tap: the game canvas animates forever.
+    // Proven swizzle (Stack Overflow 41277026): swap the quiescence wait for a no-op @objc method.
+    static var swizzledOutIdle = false
+
+    @objc func phNoOpQuiescence(_ includingAnimations: Bool) {
+    }
+
+    @objc func phNoOpQuiescencePreEvent(_ includingAnimations: Bool, _ isPreEvent: Bool) {
+    }
+
     static func disableQuiescence() {
-        guard let cls = NSClassFromString("XCUIApplicationProcess") else { return }
-        for name in ["waitForQuiescenceIncludingAnimationsIdle:", "waitForQuiescenceIncludingAnimationsIdle:isPreEvent:"] {
-            let sel = NSSelectorFromString(name)
-            guard let m = class_getInstanceMethod(cls, sel) else { continue }
-            if name.hasSuffix("isPreEvent:") {
-                let blk: @convention(block) (AnyObject, Bool, Bool) -> Void = { _, _, _ in }
-                method_setImplementation(m, imp_implementationWithBlock(blk))
-            } else {
-                let blk: @convention(block) (AnyObject, Bool) -> Void = { _, _ in }
-                method_setImplementation(m, imp_implementationWithBlock(blk))
+        if swizzledOutIdle { return }
+        guard let cls: AnyClass = NSClassFromString("XCUIApplicationProcess") else { NSLog("PHREC no XCUIApplicationProcess"); return }
+        let pairs: [(String, Selector)] = [
+            ("waitForQuiescenceIncludingAnimationsIdle:", #selector(ReviewRecordingUITests.phNoOpQuiescence(_:))),
+            ("waitForQuiescenceIncludingAnimationsIdle:isPreEvent:", #selector(ReviewRecordingUITests.phNoOpQuiescencePreEvent(_:_:))),
+        ]
+        for (orig, repl) in pairs {
+            if let o = class_getInstanceMethod(cls, NSSelectorFromString(orig)),
+               let r = class_getInstanceMethod(ReviewRecordingUITests.self, repl) {
+                method_exchangeImplementations(o, r)
+                NSLog("PHREC swizzled %@", orig)
             }
         }
+        swizzledOutIdle = true
     }
 
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }

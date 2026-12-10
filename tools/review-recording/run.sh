@@ -78,6 +78,7 @@ sleep 3
 
 say "== record + test"
 rm -f "$OUT/raw.mp4"
+rm -rf "$OUT/test.xcresult"
 xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/raw.mp4" > "$OUT/record.log" 2>&1 &
 REC=$!
 sleep 4

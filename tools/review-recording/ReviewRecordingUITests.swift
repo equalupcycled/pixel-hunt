@@ -139,7 +139,7 @@ final class ReviewRecordingUITests: XCTestCase {
         executionTimeAllowance = 600
         t0 = Date()
         let screen = XCUIScreen.main.screenshot().image
-        W = screen.size.width; H = screen.size.height
+        W = min(screen.size.width, screen.size.height); H = max(screen.size.width, screen.size.height)
         log("screen \(W)x\(H) scale \(screen.scale)")
 
         // 1. Home Screen, then open Pixel Hunt from its icon (fallback: launch).
@@ -149,7 +149,7 @@ final class ReviewRecordingUITests: XCTestCase {
         let icon = springboard.icons["Pixel Hunt"]
         if icon.waitForExistence(timeout: 5) && icon.isHittable {
             icon.tap(); log("tapped Home Screen icon")
-            app.activate()
+            if !app.wait(for: .runningForeground, timeout: 15) { log("icon tap did not open app, launching"); app.launch() }
         } else {
             log("icon not hittable, launching"); app.launch()
         }

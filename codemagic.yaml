@@ -100,8 +100,10 @@ workflows:
           export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
           ruby tools/review-recording/add_uitest_target.rb
       - name: Build for simulator, record video while the UI test plays
-        script: bash tools/review-recording/run.sh
-        ignore_failure: true
+        script: |
+          mkdir -p review-out
+          bash tools/review-recording/run.sh > review-out/step-stdout.log 2>&1 || echo "run.sh exit $?"
+          tail -n 200 review-out/step-stdout.log
       - name: Package recording
         script: |
           OUT="$CM_BUILD_DIR/review-out"; mkdir -p "$OUT"

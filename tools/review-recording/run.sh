@@ -2,10 +2,11 @@
 # Codemagic ios-sim-recording: build the IOS=1 app for the simulator (no signing), boot the newest iPhone simulator,
 # record the screen with simctl while an XCUITest plays the game. Output: $OUT/pixelhunt-review.mp4 + logs.
 set -uo pipefail
+trap 'echo "!! run.sh line $LINENO: command failed: $BASH_COMMAND"' ERR
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$ROOT/review-out"; mkdir -p "$OUT"
 cd "$ROOT"
-exec > >(tee -a "$OUT/run.log") 2>&1
+exec > >(tee -a "$OUT/run.log") 2>&1 || echo "tee redirect unavailable"
 echo "== xcode"; xcodebuild -version
 echo "== runtimes"; xcrun simctl list runtimes
 echo "== pick newest iOS runtime + newest iPhone"
@@ -27,12 +28,15 @@ t = iph[-1]
 print(r['identifier'], t['identifier'], t['name'].replace(' ', '_'))
 PY
 )
+if [ -z "${RUNTIME:-}" ] || [ -z "${DEVTYPE:-}" ]; then
+  echo "!! could not pick a simulator; listing again"
+  xcrun simctl list runtimes || true; xcrun simctl list devicetypes | grep iPhone || true
+fi
 DEVNAME="${DEVNAME//_/ }"
 echo "runtime=$RUNTIME devicetype=$DEVTYPE name=$DEVNAME"
-UDID=$(xcrun simctl create "Review $DEVNAME" "$DEVTYPE" "$RUNTIME")
+UDID=$(xcrun simctl create "Review $DEVNAME" "$DEVTYPE" "$RUNTIME" || true)
 echo "udid=$UDID"; echo "$DEVNAME ($RUNTIME)" > "$OUT/device.txt"
 xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
-open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
 xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3 || true
 sleep 20   # let SpringBoard settle after first boot
 

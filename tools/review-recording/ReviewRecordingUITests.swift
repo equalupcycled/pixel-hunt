@@ -149,7 +149,7 @@ final class ReviewRecordingUITests: XCTestCase {
         let skyBlue = isBlue(pixel(f, CGPoint(x: 370, y: 300))) || isBlue(pixel(f, CGPoint(x: 20, y: 450)))
         if isOrange(pixel(f, CGPoint(x: 60, y: 518))) {
             if skyBlue { return .title }
-            if isOrange(pixel(f, CGPoint(x: 183, y: 538))) { return .daily }
+            return .daily   // CLAIM sits at y~511 or y~538 depending on the layout; (60,518) is on it in both
         }
         if isRed(pixel(f, CGPoint(x: 376, y: 80))) && !skyBlue { return .howto }   // top edge of the X, above the white glyph
         if skyBlue && isBlue(pixel(f, CGPoint(x: 60, y: 518))) { return .game }
@@ -182,6 +182,52 @@ final class ReviewRecordingUITests: XCTestCase {
         }
         if n < 4 { return nil }
         return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
+    }
+
+    /// Centre (points) of the largest orange button whose centre is inside the given box (points). nil if none.
+    func findOrangeButton(_ f: Frame, x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat) -> CGPoint? {
+        let cx0 = max(0, Int(x0 / cell)), cx1 = min(f.w, Int(x1 / cell))
+        let cy0 = max(0, Int(y0 / cell)), cy1 = min(f.h, Int(y1 / cell))
+        var seen = [Bool](repeating: false, count: f.w * f.h)
+        func orangeAt(_ x: Int, _ y: Int) -> Bool {
+            let i = (y * f.w + x) * 4
+            return isOrange((Int(f.px[i]), Int(f.px[i+1]), Int(f.px[i+2])))
+        }
+        var best = 0
+        var bestPt: CGPoint? = nil
+        for y in cy0..<cy1 {
+            for x in cx0..<cx1 where !seen[y * f.w + x] && orangeAt(x, y) {
+                var stack = [(x, y)]
+                seen[y * f.w + x] = true
+                var n = 0, sx = 0, sy = 0
+                var minx = x, maxx = x, miny = y, maxy = y
+                while let (px, py) = stack.popLast() {
+                    n += 1; sx += px; sy += py
+                    minx = min(minx, px); maxx = max(maxx, px); miny = min(miny, py); maxy = max(maxy, py)
+                    for (nx, ny) in [(px+1, py), (px-1, py), (px, py+1), (px, py-1)] {
+                        if nx >= 0 && nx < f.w && ny >= 0 && ny < f.h && !seen[ny * f.w + nx] && orangeAt(nx, ny) {
+                            seen[ny * f.w + nx] = true
+                            stack.append((nx, ny))
+                        }
+                    }
+                }
+                let wpt = CGFloat(maxx - minx + 1) * cell, hpt = CGFloat(maxy - miny + 1) * cell
+                if wpt >= 150 && hpt >= 25 && hpt <= 90 && n > best {
+                    best = n
+                    bestPt = CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
+                }
+            }
+        }
+        return bestPt
+    }
+
+    /// Tap the plain CLAIM button of the daily reward, located in the screenshot (its height differs between runs).
+    func tapClaim() {
+        if let f = grab(), let p = findOrangeButton(f, x0: 40, x1: 362, y0: 440, y1: 600) {
+            tapPt(p.x, p.y); log("tap CLAIM (found) at \(Int(p.x)),\(Int(p.y))")
+        } else {
+            tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CGPoint(x: 183, y: 520), timeout: 3)
+        }
     }
 
     /// Tap the red X (found in the screenshot), falling back to `fallback`.
@@ -431,7 +477,7 @@ final class ReviewRecordingUITests: XCTestCase {
         // 2. Wait for the daily reward (or the title), then plain CLAIM (not CLAIM 2X). Verified by screenshot.
         var sc = waitFor([.daily, .title], timeout: 45)
         if sc == .daily {
-            tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CLAIM_PT, timeout: 3)
+            tapClaim()
             pause(1.5)
             // The claim can be slow to show (build 9: ~26 s, with a GPU-process restart that blanked the screen).
             // Wait for the title, and tap CLAIM again ONLY while the daily popup is still showing. Never tap blindly:
@@ -439,7 +485,7 @@ final class ReviewRecordingUITests: XCTestCase {
             sc = waitFor([.title, .game], timeout: 30)
             for _ in 0..<2 where sc != .title && sc != .game {
                 if currentScreen() == .daily {
-                    tapPt(CLAIM_PT.x, CLAIM_PT.y); log("tap CLAIM again")
+                    tapClaim(); log("tap CLAIM again")
                 } else {
                     log("screen is \(currentScreen().rawValue) after CLAIM; waiting")
                 }

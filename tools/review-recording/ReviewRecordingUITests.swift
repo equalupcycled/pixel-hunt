@@ -154,14 +154,14 @@ final class ReviewRecordingUITests: XCTestCase {
         return .other
     }
 
-    func screen() -> Scr { guard let f = grab() else { return .other }; return classify(f) }
+    func currentScreen() -> Scr { guard let f = grab() else { return .other }; return classify(f) }
 
     /// Wait until the screen is one of `want`. Returns the screen seen, or .other on timeout.
     @discardableResult
     func waitFor(_ want: [Scr], timeout: Double) -> Scr {
         let end = Date().addingTimeInterval(timeout)
-        var s = screen()
-        while !want.contains(s) && Date() < end { pause(0.3); s = screen() }
+        var s = currentScreen()
+        while !want.contains(s) && Date() < end { pause(0.3); s = currentScreen() }
         log("wait for \(want.map { $0.rawValue }.joined(separator: "/")) -> \(s.rawValue)")
         return s
     }
@@ -430,7 +430,7 @@ final class ReviewRecordingUITests: XCTestCase {
             tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CLAIM_PT, timeout: 3)
             pause(1.5)
             sc = waitFor([.title], timeout: 12)
-            if sc != .title && screen() == .daily {
+            if sc != .title && currentScreen() == .daily {
                 tapPt(CLAIM_PT.x, CLAIM_PT.y); log("tap CLAIM again")
                 sc = waitFor([.title], timeout: 12)
             }
@@ -438,7 +438,7 @@ final class ReviewRecordingUITests: XCTestCase {
         pause(1.5)
 
         // 3. HOW TO PLAY for a few seconds, then close it with its X (found in the screenshot).
-        if screen() == .title {
+        if currentScreen() == .title {
             tapPt(HOWTO_PT.x, HOWTO_PT.y); log("tap HOW TO PLAY")
             if waitFor([.howto], timeout: 8) == .howto {
                 pause(4.5)
@@ -450,7 +450,7 @@ final class ReviewRecordingUITests: XCTestCase {
 
         // 4. PLAY (Auto Reload skipped; the run reloads by hand). Only if the title screen is showing.
         for attempt in 0..<3 {
-            let s = screen()
+            let s = currentScreen()
             if s == .game { break }
             if s == .howto { tapX(XHOW_PT, "how to play still open"); waitFor([.title], timeout: 6); continue }
             if s == .title { tapPt(PLAY_PT.x, PLAY_PT.y); log("tap PLAY") }
@@ -467,10 +467,10 @@ final class ReviewRecordingUITests: XCTestCase {
         // 6. Stop shooting so animals get away and the run ends; decline the continue right away (by coordinate).
         let deadline = Date().addingTimeInterval(45)
         while !ended && Date() < deadline {
-            if screen() == .cont { ended = true } else { pause(0.3) }
+            if currentScreen() == .cont { ended = true } else { pause(0.3) }
         }
         log("run ended: \(ended)")
-        if screen() == .cont {
+        if currentScreen() == .cont {
             tapPt(NOTHANKS_PT.x, NOTHANKS_PT.y); log("tap NO THANKS")
         }
         let rs = waitFor([.results], timeout: 10)
@@ -478,12 +478,12 @@ final class ReviewRecordingUITests: XCTestCase {
         pause(rs == .results ? 5 : 2)
 
         // 7. Close the results, then UPGRADES and Credits from the title screen.
-        if screen() == .results {
+        if currentScreen() == .results {
             tapX(XCLOSE_PT, "results")
             waitFor([.title], timeout: 8)
         }
         pause(1)
-        if screen() == .title {
+        if currentScreen() == .title {
             tapPt(UPGRADES_PT.x, UPGRADES_PT.y); log("tap UPGRADES")
             pause(4)
             tapX(XCLOSE_PT, "upgrades")
@@ -494,7 +494,7 @@ final class ReviewRecordingUITests: XCTestCase {
             tapX(XCLOSE_PT, "credits")
             pause(2)
         } else {
-            log("not on the title screen (\(screen().rawValue)); skipping UPGRADES and Credits")
+            log("not on the title screen (\(currentScreen().rawValue)); skipping UPGRADES and Credits")
         }
         log("done")
     }

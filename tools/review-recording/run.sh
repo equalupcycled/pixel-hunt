@@ -119,4 +119,10 @@ rm -f "$OUT/sim-full.log"
 { grep -E "PHREC|error:|failed|passed|\*\* TEST" "$OUT/test.log" || true; } | head -150 || true
 tail -5 "$OUT/record.log"
 ls -la "$OUT"
-exit 0
+# Exit non-zero when there is no usable video or the UI test failed, so Codemagic marks the build failed.
+RC=0
+if [ ! -s "$OUT/raw.mp4" ]; then say "!! no video: $OUT/raw.mp4 is missing or empty"; RC=1; fi
+if [ "$TRC" -ne 0 ]; then say "!! UI test failed (exit $TRC)"; RC=1; fi
+if ! grep -q "TEST EXECUTE SUCCEEDED" "$OUT/test.log" 2>/dev/null; then say "!! test.log does not say TEST EXECUTE SUCCEEDED"; RC=1; fi
+if [ "$RC" -eq 0 ]; then say "recording OK"; else say "!! recording step FAILED (exit $RC)"; fi
+exit $RC

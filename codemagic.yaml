@@ -95,9 +95,11 @@ workflows:
       - name: Build for simulator, record video while the UI test plays
         script: |
           mkdir -p review-out
-          bash tools/review-recording/run.sh || echo "run.sh exit $?"
+          bash tools/review-recording/run.sh   # non-zero exit (build error, test failure, no video) fails the build
+          RUNRC=$?
           cp review-out/run.log review-out/step-stdout.log 2>/dev/null || true
           tail -n 250 review-out/run.log 2>/dev/null || true
+          exit $RUNRC
       - name: Package recording
         script: |
           OUT="$CM_BUILD_DIR/review-out"; mkdir -p "$OUT"

@@ -144,6 +144,8 @@ final class ReviewRecordingUITests: XCTestCase {
     func classify(_ f: Frame) -> Scr {
         if isGreen(pixel(f, CGPoint(x: 80, y: 420))) && isOrange(pixel(f, CGPoint(x: 80, y: 496))) { return .cont }
         if isOrange(pixel(f, CGPoint(x: 60, y: 160))) && isGreen(pixel(f, CGPoint(x: 60, y: 250))) { return .results }
+        // build 9 layout: PLAY AGAIN at y~214, AUTO RELOAD at y~309 (panel sits lower than in build 6)
+        if isOrange(pixel(f, CGPoint(x: 60, y: 214))) && isGreen(pixel(f, CGPoint(x: 60, y: 309))) { return .results }
         let skyBlue = isBlue(pixel(f, CGPoint(x: 370, y: 300))) || isBlue(pixel(f, CGPoint(x: 20, y: 450)))
         if isOrange(pixel(f, CGPoint(x: 60, y: 518))) {
             if skyBlue { return .title }
@@ -265,7 +267,9 @@ final class ReviewRecordingUITests: XCTestCase {
             let ts = Date()
             tapPt(target.x, target.y); shots += 1
             tapDur = 0.7 * tapDur + 0.3 * min(1.0, Date().timeIntervalSince(ts))
-            if shots % 2 == 0 { tapPt(RELOAD_PT.x, RELOAD_PT.y) }
+            // The starting gun holds 1 shell, so reload after every shot (a no-op while the gun is full).
+            tapPt(RELOAD_PT.x, RELOAD_PT.y)
+            pause(0.9)   // reload takes a moment; shooting while reloading does nothing
         }
         log("hunt done: cycles \(cycles) seen \(seen) shots \(shots) grab \(String(format: "%.2f", grabDur))s tap \(String(format: "%.2f", tapDur))s")
         return (shots, false)
@@ -429,10 +433,17 @@ final class ReviewRecordingUITests: XCTestCase {
         if sc == .daily {
             tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CLAIM_PT, timeout: 3)
             pause(1.5)
-            sc = waitFor([.title], timeout: 12)
-            if sc != .title && currentScreen() == .daily {
-                tapPt(CLAIM_PT.x, CLAIM_PT.y); log("tap CLAIM again")
-                sc = waitFor([.title], timeout: 12)
+            // The claim can be slow to show (build 9: ~26 s, with a GPU-process restart that blanked the screen).
+            // Wait for the title, and tap CLAIM again ONLY while the daily popup is still showing. Never tap blindly:
+            // on the title screen the CLAIM position is on the PLAY button.
+            sc = waitFor([.title, .game], timeout: 30)
+            for _ in 0..<2 where sc != .title && sc != .game {
+                if currentScreen() == .daily {
+                    tapPt(CLAIM_PT.x, CLAIM_PT.y); log("tap CLAIM again")
+                } else {
+                    log("screen is \(currentScreen().rawValue) after CLAIM; waiting")
+                }
+                sc = waitFor([.title, .game], timeout: 20)
             }
         }
         pause(1.5)
@@ -481,6 +492,7 @@ final class ReviewRecordingUITests: XCTestCase {
         if currentScreen() == .results {
             tapX(XCLOSE_PT, "results")
             waitFor([.title], timeout: 8)
+            if currentScreen() == .results { tapX(XCLOSE_PT, "results again"); waitFor([.title], timeout: 8) }
         }
         pause(1)
         if currentScreen() == .title {

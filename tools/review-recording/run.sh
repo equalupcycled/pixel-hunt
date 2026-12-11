@@ -57,6 +57,7 @@ xcodebuild build-for-testing \
   -project ios/App/App.xcodeproj -scheme AppReviewRecording -configuration Debug \
   -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$ROOT/dd" \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+  SWIFT_OPTIMIZATION_LEVEL=-O \
   > "$OUT/build.log" 2>&1
 BRC=$?
 say "build-for-testing exit $BRC"
@@ -85,8 +86,8 @@ xcrun simctl spawn "$UDID" log stream --style compact --level debug \
   --predicate 'process == "App" OR process CONTAINS "WebContent" OR process CONTAINS "GPU" OR process CONTAINS "Networking" OR process CONTAINS "AppUITests" OR eventMessage CONTAINS[c] "jetsam"' \
   > "$OUT/sim-full.log" 2>&1 &
 LOGP=$!
-# Start the UI test first. It hides the runner icon and goes to the Home Screen page with Pixel Hunt, then prints
-# "PHREC ready" and waits; only then does recording start, so the video opens on the Home Screen with no dead air.
+# Start the UI test first. It pre-warms the app (launch + terminate, unrecorded), hides the runner icon and settles on
+# the Home Screen page with Pixel Hunt, then prints "PHREC ready" and waits ~3.5 s (recording starts meanwhile); only then does recording start, so the video opens on the Home Screen with no dead air.
 xcodebuild test-without-building \
   -project ios/App/App.xcodeproj -scheme AppReviewRecording -configuration Debug \
   -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$ROOT/dd" \

@@ -10,8 +10,7 @@
 //  * Buttons are located by searching the screenshot for their colour blob; fixed points are only a last-resort fallback.
 //  * The vision code (between the VISION BEGIN/END markers) is pure computation; tools/review-recording/harness compiles
 //    that exact block on Linux and scores it against labelled frames from four real recordings.
-//  * Global time budget: results, Upgrades and Credits are reached about 150 s after the Home Screen icon tap whatever
-//    happened before. Every wait has a timeout and a fallback that moves the flow forward.
+//  * Time budget: gameplay gets 50 s counted from its start; results, Upgrades and Credits follow right after (about 45 s). Every wait has a timeout and a fallback that moves the flow forward.
 //  * The starting gun holds 1 shell and reloads in 1.4 s: the RELOAD button colour (orange = empty, green = reloading,
 //    slate = loaded) is read from the screenshot and drives the shoot/reload cycle.
 // Before recording: pre-warm launch + terminate (off camera), so the recorded launch from the icon is not the cold one.
@@ -412,17 +411,21 @@ final class ReviewRecordingUITests: XCTestCase {
     }
     /// Tap a point (points); returns how long the tap call took.
     @discardableResult
-    func tapFast(_ p: PHPoint) -> Double {
-        let m = tapMethod()
+    func tapFast(_ p: PHPoint, forceApp: Bool = false) -> Double {
+        let m = forceApp ? "app" : tapMethod()
         let ts = Date()
         if m == "sb" { sbPt(CGFloat(p.x), CGFloat(p.y)).tap() } else { tapPt(CGFloat(p.x), CGFloat(p.y)) }
         let d = Date().timeIntervalSince(ts)
         if m == "sb" { sbN += 1; sbSum += d } else { appN += 1; appSum += d }
         return d
     }
+    /// Navigation taps use the fast SpringBoard route too (app-coordinate taps took 5-20 s each in build 12); `navViaApp` switches a
+    /// retry to the app route, so a route that does not register is not repeated forever.
+    var navViaApp = false
     func tapAt(_ p: PHPoint, _ what: String, found: Bool) {
-        tapPt(CGFloat(p.x), CGFloat(p.y))
-        log("tap \(what) at \(Int(p.x)),\(Int(p.y)) (\(found ? "found" : "fallback"))")
+        let ts = Date()
+        tapFast(p, forceApp: navViaApp)
+        log("tap \(what) at \(Int(p.x)),\(Int(p.y)) (\(found ? "found" : "fallback"), \(navViaApp || sbBroken ? "app" : "sb") \(String(format: "%.1f", Date().timeIntervalSince(ts)))s)")
     }
     /// Tap the X close button (found as a small orange square top right; falls back to the two known positions).
     var xTry = 0
@@ -440,6 +443,7 @@ final class ReviewRecordingUITests: XCTestCase {
             let a = look()?.a
             if let a = a, want(a.scr), k > 0 { return true }
             let (p, found) = locate(a)
+            navViaApp = (k % 2 == 1); defer { navViaApp = false }
             tapAt(p, "\(what) [try \(k + 1)]", found: found)
             let end = Date().addingTimeInterval(wait)
             repeat {
@@ -455,8 +459,11 @@ final class ReviewRecordingUITests: XCTestCase {
     @discardableResult
     func goToTitle(maxSeconds: Double, tag: String) -> Bool {
         let end = Date().addingTimeInterval(maxSeconds)
+        var iter = 0
+        defer { navViaApp = false }
         while Date() < end {
             guard let (_, a) = look() else { pause(0.5); continue }
+            navViaApp = (iter % 3 == 2); iter += 1   // every third attempt goes through the app route
             switch a.scr {
             case .title: return true
             case .daily:
@@ -498,6 +505,10 @@ final class ReviewRecordingUITests: XCTestCase {
                 if nonGame > 60 { log("hunt: lost the game screen (\(a.scr.rawValue))"); return (.lost, shots) }
                 pause(0.25); continue
             }
+            // Track the animal on EVERY game frame (also while the gun is empty or reloading), so velocity is known the moment the gun is loaded.
+            let bird = detectBird(f)
+            let prev = last
+            if let b = bird { last = (b.p, f.t); seen += 1 }
             switch a.reload {
             case .need:
                 // Empty gun: tap RELOAD. If it stays orange for 2 s after SpringBoard taps, those taps do not register: switch to app taps.
@@ -510,28 +521,22 @@ final class ReviewRecordingUITests: XCTestCase {
                 } else { needSince = now }
                 lastReloadViaSB = tapMethod() == "sb"
                 tapDur = 0.7 * tapDur + 0.3 * min(2.0, tapFast(findReload(a))); reloadTaps += 1
-                last = nil
-                pause(0.15); continue
+                pause(0.1); continue
             case .reloading:
-                needSince = nil; last = nil; pause(0.12); continue
+                needSince = nil; pause(0.05); continue
             default:
                 needSince = nil
             }
-            guard let b = detectBird(f) else { last = nil; continue }
-            seen += 1
+            guard let b = bird else { continue }
             let now = ProcessInfo.processInfo.systemUptime
-            guard let l = last, f.t - l.t > 0.08, f.t - l.t < 1.2 else {
-                last = (b.p, f.t); continue          // need a second sighting to know which way it is moving
-            }
+            guard let l = prev, f.t - l.t > 0.08, f.t - l.t < 1.5 else { continue }   // need an earlier sighting to know which way it moves
             let latency = (now - f.t) + 0.6 * tapDur
             let target = aimPoint(cur: b.p, curT: f.t, prev: l, latency: latency)
-            last = (b.p, f.t)
             tapDur = 0.7 * tapDur + 0.3 * min(2.0, tapFast(target)); shots += 1
             if shots <= 3 || shots % 5 == 0 { log("shot \(shots) at \(Int(target.x)),\(Int(target.y)) (seen \(b.p.x.rounded()),\(b.p.y.rounded()) mass \(b.mass) latency \(String(format: "%.2f", latency)))") }
             // The starting gun holds 1 shell: reload right away (does nothing if it is somehow still loaded).
             lastReloadViaSB = tapMethod() == "sb"
             tapFast(findReload(a)); reloadTaps += 1
-            last = nil
         }
         log("hunt done: cycles \(cycles) seen \(seen) shots \(shots) reload taps \(reloadTaps) tap \(String(format: "%.2f", tapDur))s (sb \(sbN) app \(appN))")
         return (.timeout, shots)
@@ -714,7 +719,9 @@ final class ReviewRecordingUITests: XCTestCase {
             var tries = 0
             while tries < 4, let cur = look()?.a, cur.scr == .daily {
                 let p = findClaim(cur)
+                navViaApp = (tries % 2 == 1)
                 tapAt(p ?? CLAIM_PT, "CLAIM [try \(tries + 1)]", found: p != nil)
+                navViaApp = false
                 tries += 1
                 a = waitFor([.title, .game], timeout: 14, tag: "after CLAIM")
                 if a?.scr == .title || a?.scr == .game { break }
@@ -749,12 +756,12 @@ final class ReviewRecordingUITests: XCTestCase {
         log("gameplay begins at \(String(format: "%.0f", el()))s (in game: \(inGame))")
         pause(1.0)
 
-        // 5. Play until the run ends or the budget says stop: ~100 s after launch (at least 15 s of play when in game).
+        // 5. Play until the run ends: 50 s of play counted from the start of gameplay (not from launch), so a slow launch
+        //    does not eat the gameplay. The run can also end earlier (OUT OF LUCK prompt).
         var huntEnd = HuntEnd.lost
         var shots = 0
         if inGame {
-            let stopAt = max(launchT.addingTimeInterval(100), gameStart.addingTimeInterval(15))
-            (huntEnd, shots) = hunt(until: stopAt)
+            (huntEnd, shots) = hunt(until: gameStart.addingTimeInterval(50))
         }
         log("hunt ended: \(huntEnd.rawValue), shots \(shots), at \(String(format: "%.0f", el()))s")
 
@@ -775,7 +782,7 @@ final class ReviewRecordingUITests: XCTestCase {
             tapAt(p ?? NOTHANKS_PT, "NO THANKS (late)", found: p != nil)
             _ = waitFor([.results, .title], timeout: 10, tag: "after NO THANKS")
         }
-        let late = el() > 135
+        let late = el() > 200
         if currentScreen() == .results { pause(late ? 2.5 : 5) }   // results (GAME OVER) for a few seconds
 
         // 7. Close the results, then UPGRADES and Credits from the title screen.

@@ -78,14 +78,7 @@ workflows:
     name: Pixel Hunt iOS simulator recording (App Review video)
     instance_type: mac_mini_m2
     max_build_duration: 40
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: 'review-recording'
-          include: true
-          source: true
-      cancel_previous_builds: false   # a push here must not cancel a build started from the Codemagic UI
+    # No push trigger: start this workflow by hand from the Codemagic UI (pushes must not start builds).
     environment:
       node: 22.14.0
       xcode: latest

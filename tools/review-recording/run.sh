@@ -79,20 +79,42 @@ sleep 3
 say "== record + test"
 rm -f "$OUT/raw.mp4"
 rm -rf "$OUT/test.xcresult"
-xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/raw.mp4" > "$OUT/record.log" 2>&1 &
-REC=$!
-sleep 4
+rm -f /tmp/phrec_ready
+# WebKit / app console + GPU/WebContent process messages, to catch canvas purges or web process crashes.
+xcrun simctl spawn "$UDID" log stream --style compact --level debug \
+  --predicate 'process == "App" OR process CONTAINS "WebContent" OR process CONTAINS "GPU" OR process CONTAINS "Networking" OR process CONTAINS "AppUITests" OR eventMessage CONTAINS[c] "jetsam"' \
+  > "$OUT/sim-full.log" 2>&1 &
+LOGP=$!
+# Start the UI test first. It hides the runner icon and goes to the Home Screen page with Pixel Hunt, then prints
+# "PHREC ready" and waits; only then does recording start, so the video opens on the Home Screen with no dead air.
 xcodebuild test-without-building \
   -project ios/App/App.xcodeproj -scheme AppReviewRecording -configuration Debug \
   -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$ROOT/dd" \
   -resultBundlePath "$OUT/test.xcresult" \
-  > "$OUT/test.log" 2>&1
+  > "$OUT/test.log" 2>&1 &
+TP=$!
+REC=""
+i=0
+while [ $i -lt 900 ]; do
+  if [ -f /tmp/phrec_ready ] || grep -qE "PHREC [0-9.]+s ready" "$OUT/test.log" "$OUT/sim-full.log" 2>/dev/null; then break; fi
+  if ! kill -0 "$TP" 2>/dev/null; then break; fi
+  sleep 0.5; i=$((i + 1))
+done
+if [ -f /tmp/phrec_ready ] || grep -qE "PHREC [0-9.]+s ready" "$OUT/test.log" "$OUT/sim-full.log" 2>/dev/null; then say "test is ready after $((i / 2))s; start recording"; else say "!! no PHREC ready (test pid alive: $(kill -0 "$TP" 2>/dev/null && echo yes || echo no)); recording anyway"; fi
+xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/raw.mp4" > "$OUT/record.log" 2>&1 &
+REC=$!
+wait "$TP"
 TRC=$?
 say "test exit $TRC"
-sleep 2
+sleep 1
 kill -INT "$REC" 2>/dev/null || true
 wait "$REC" 2>/dev/null
 say "recorder stopped"
+kill "$LOGP" 2>/dev/null || true
+wait "$LOGP" 2>/dev/null
+tail -n 20000 "$OUT/sim-full.log" > "$OUT/sim.log" 2>/dev/null || true
+rm -f "$OUT/sim-full.log"
+{ grep -iE "PixelHunt\]|purged|crash|jetsam|terminated|memory pressure|GPU process|WebContent.*exit" "$OUT/sim.log" || true; } | head -60 || true
 { grep -E "PHREC|error:|failed|passed|\*\* TEST" "$OUT/test.log" || true; } | head -150 || true
 tail -5 "$OUT/record.log"
 ls -la "$OUT"

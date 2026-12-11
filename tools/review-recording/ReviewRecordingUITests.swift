@@ -1,8 +1,10 @@
 // App Review screen recording driver for Pixel Hunt (iOS, no ads / no IAP build).
 // Runs in the iPhone Simulator on Codemagic (workflow ios-sim-recording) while `simctl io recordVideo` records.
-// Plays the game like a person would: launch from the Home Screen, claim the daily reward, open HOW TO PLAY,
-// start a run, aim at moving animals (found from screenshots), pause/resume, let the run end, then show the
-// results screen, UPGRADES, the title screen and Credits.
+// Plays the game like a person would: open it from its Home Screen icon, claim the daily reward (plain CLAIM),
+// open HOW TO PLAY, start a run, aim at moving animals found from screenshots (leading them by their speed),
+// pause/resume, let the run end, show the results briefly, then UPGRADES and Credits.
+// Before recording starts it hides the test-runner icon (Remove from Home Screen) and shows the Home Screen
+// page with Pixel Hunt, then prints "PHREC ready" so run.sh starts recordVideo right then (no dead air).
 import XCTest
 import UIKit
 import CoreGraphics
@@ -88,7 +90,7 @@ final class ReviewRecordingUITests: XCTestCase {
 
     /// Centroid (points) of the biggest cluster of pixels that changed between a and b and are not sky/cloud in `cur`.
     func blob(_ a: Frame, _ b: Frame, cur: Frame) -> CGPoint? {
-        let y0 = Int(0.15 * CGFloat(a.h)), y1 = Int(0.72 * CGFloat(a.h))
+        let y0 = Int(0.12 * CGFloat(a.h)), y1 = Int(0.80 * CGFloat(a.h))
         var xs: [Int] = [], ys: [Int] = []
         for y in y0..<y1 {
             for x in 0..<a.w {
@@ -97,7 +99,7 @@ final class ReviewRecordingUITests: XCTestCase {
                 if d <= 60 { continue }
                 let r = Int(cur.px[i]), g = Int(cur.px[i+1]), bl = Int(cur.px[i+2])
                 if bl > r + 40 { continue }                 // sky
-                if r > 190 && g > 190 && bl > 190 { continue } // cloud / white text
+                if r > 190 && g > 190 && bl > 120 { continue } // cloud / white text / muzzle flash
                 xs.append(x); ys.append(y)
             }
         }
@@ -114,31 +116,51 @@ final class ReviewRecordingUITests: XCTestCase {
         return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
     }
 
-    /// Hunt for `seconds`: shoot at whatever moves. Returns shots fired.
+    /// Hunt for `seconds`: one screenshot per shot; the animal's position in the newest frame plus its velocity
+    /// (from the previous frame) is led by the measured screenshot+tap latency. Taps RELOAD every few shots.
     func hunt(seconds: Double) -> Int {
         let end = Date().addingTimeInterval(seconds)
-        var shots = 0, lag = 0.35
+        var shots = 0, tapDur = 0.35
+        var prev: Frame? = nil
         while Date() < end {
-            guard let a = grab() else { pause(0.2); continue }
-            pause(0.05)
-            guard let b = grab() else { continue }
-            guard let pb = blob(a, b, cur: b) else { pause(0.15); continue }
-            var target = pb
-            if let pa = blob(b, a, cur: a) {          // where it was in frame a
-                let dt = b.t.timeIntervalSince(a.t)
-                let vx = (pb.x - pa.x) / CGFloat(dt), vy = (pb.y - pa.y) / CGFloat(dt)
-                if abs(pb.x - pa.x) < 60 && abs(pb.y - pa.y) < 60 {
-                    let since = Date().timeIntervalSince(b.t) + lag
-                    target.x += max(-70, min(70, vx * CGFloat(since)))
-                    target.y += max(-70, min(70, vy * CGFloat(since)))
+            guard let cur = grab() else { pause(0.1); continue }
+            guard let p = prev else { prev = cur; continue }
+            prev = cur
+            guard let pc = blob(p, cur, cur: cur) else { continue }
+            var target = pc
+            if let pp = blob(cur, p, cur: p) {
+                let dt = max(0.05, cur.t.timeIntervalSince(p.t))
+                let dx = pc.x - pp.x, dy = pc.y - pp.y
+                if abs(dx) < 120 && abs(dy) < 120 {
+                    let lead = Date().timeIntervalSince(cur.t) + 0.8 * tapDur
+                    target.x += max(-90, min(90, dx / CGFloat(dt) * CGFloat(lead)))
+                    target.y += max(-60, min(60, dy / CGFloat(dt) * CGFloat(lead)))
                 }
             }
-            target.x = max(8, min(W - 8, target.x)); target.y = max(0.15 * H, min(0.72 * H, target.y))
+            target.x = max(8, min(W - 8, target.x)); target.y = max(0.12 * H, min(0.80 * H, target.y))
             let ts = Date()
             tapPt(target.x, target.y); shots += 1
-            lag = 0.7 * lag + 0.3 * min(1.0, Date().timeIntervalSince(ts))
+            tapDur = 0.7 * tapDur + 0.3 * min(1.0, Date().timeIntervalSince(ts))
+            if shots % 2 == 0 { tapPt(0.82 * W, 0.957 * H) }   // RELOAD button (no-op when the gun is full)
+            prev = nil       // the shot flash and crosshair change the frame: start a fresh pair
+            pause(0.15)
         }
         return shots
+    }
+
+    /// Hide the UI-test runner's icon (Remove App > Remove from Home Screen; it stays installed in the App Library).
+    func hideRunnerIcon(_ sb: XCUIApplication) {
+        let runner = sb.icons.matching(NSPredicate(format: "label BEGINSWITH 'AppUITests'")).firstMatch
+        guard runner.waitForExistence(timeout: 3) else { log("runner icon not on Home Screen"); return }
+        runner.press(forDuration: 1.3)
+        let remove = sb.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove App'")).firstMatch
+        if remove.waitForExistence(timeout: 3) {
+            remove.tap()
+            let fromHome = sb.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove from Home Screen'")).firstMatch
+            if fromHome.waitForExistence(timeout: 3) { fromHome.tap(); log("runner icon removed from Home Screen") }
+            else { log("no 'Remove from Home Screen' button"); XCUIDevice.shared.press(.home) }
+        } else { log("no 'Remove App' menu"); XCUIDevice.shared.press(.home) }
+        pause(1.5)
     }
 
     override func setUp() {
@@ -153,21 +175,31 @@ final class ReviewRecordingUITests: XCTestCase {
         W = min(screen.size.width, screen.size.height); H = max(screen.size.width, screen.size.height)
         log("screen \(W)x\(H) scale \(screen.scale)")
 
-        // 1. Home Screen, then open Pixel Hunt from its icon (fallback: launch).
-        XCUIDevice.shared.press(.home)
-        pause(3)
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = springboard.icons["Pixel Hunt"]
-        if icon.waitForExistence(timeout: 5) && icon.isHittable {
-            icon.tap(); log("tapped Home Screen icon")
-            if !app.wait(for: .runningForeground, timeout: 15) { log("icon tap did not open app, launching"); app.launch() }
-        } else {
-            log("icon not hittable, launching"); app.launch()
-        }
-        pause(5)   // launch screen + web view load
+        // 0. Not recorded yet: tidy the Home Screen and show the page with the Pixel Hunt icon.
+        let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home); pause(2)
+        hideRunnerIcon(sb)
+        XCUIDevice.shared.press(.home); pause(1.5)
+        XCUIDevice.shared.press(.home); pause(2)
+        let icon = sb.icons["Pixel Hunt"]
+        _ = icon.waitForExistence(timeout: 10)
+        var tries = 0
+        while !icon.isHittable && tries < 3 { sb.swipeLeft(); pause(1.5); tries += 1 }
+        tries = 0
+        while !icon.isHittable && tries < 4 { sb.swipeRight(); pause(1.5); tries += 1 }
+        log("icon exists \(icon.exists) hittable \(icon.isHittable)")
+        log("ready")
+        FileManager.default.createFile(atPath: "/tmp/phrec_ready", contents: Data("1".utf8), attributes: nil)
+        pause(6)   // run.sh starts recordVideo now; the video opens on this Home Screen page
 
-        // 2. Daily reward (first launch of the day).
-        tapButton("label BEGINSWITH 'CLAIM'", 0.46, 0.58, timeout: 6)
+        // 1. Open Pixel Hunt from its Home Screen icon (no app.launch()).
+        guard icon.exists else { XCTFail("Pixel Hunt icon not found on the Home Screen"); return }
+        icon.tap(); log("tapped Home Screen icon")
+        if !app.wait(for: .runningForeground, timeout: 20) { log("app not in foreground after icon tap") }
+        pause(6)   // launch screen + web view load
+
+        // 2. Daily reward: plain CLAIM (not the 2X button).
+        tapButton("label BEGINSWITH 'CLAIM $'", 0.46, 0.58, timeout: 6)
         pause(2.5)
 
         // 3. HOW TO PLAY, then close it.
@@ -177,49 +209,48 @@ final class ReviewRecordingUITests: XCTestCase {
             pause(1.5)
         }
 
-        // 4. Free Auto Reload boost (no ad in this build) and PLAY.
+        // 4. Free Auto Reload boost (no ad in this build), then PLAY.
         tapButton("label CONTAINS 'AUTO RELOAD'", 0.5, 0.71)
         pause(2)
         tapButton("label == 'PLAY'", 0.5, 0.592)
-        pause(2.5)
+        pause(2)
 
-        // 5. Play: hunt for a while, show the pause menu, keep hunting.
-        var shots = hunt(seconds: 22)
+        // 5. Play: hunt, show the pause menu briefly, hunt again.
+        var shots = hunt(seconds: 28)
         log("shots so far \(shots)")
         if tapButton("label == 'Pause'", 0.93, 0.12, timeout: 2) {
             pause(2.5)
             tapButton("label == 'RESUME'", 0.5, 0.45)
             pause(1)
         }
-        shots += hunt(seconds: 22)
+        shots += hunt(seconds: 28)
         log("total shots \(shots)")
 
-        // 6. Stop shooting so three animals get away and the run ends.
-        let deadline = Date().addingTimeInterval(75)
+        // 6. Stop shooting so three animals get away and the run ends; decline the continue right away.
+        let deadline = Date().addingTimeInterval(90)
         var ended = false
         while Date() < deadline {
-            pause(2)
-            if exists("label BEGINSWITH 'NO THANKS'") || exists("label == 'SAVE SCORE'") || exists("label == 'PLAY AGAIN'") { ended = true; break }
+            pause(1)
+            if exists("label BEGINSWITH 'NO THANKS'") || exists("label == 'PLAY AGAIN'") { ended = true; break }
         }
         log("run ended: \(ended)")
-        pause(1.5)
-        if exists("label BEGINSWITH 'NO THANKS'") { tapButton("label BEGINSWITH 'NO THANKS'"); pause(2) }
-        if btn("label == 'SAVE SCORE'").waitForExistence(timeout: 3) { pause(1.5); tapButton("label == 'SAVE SCORE'"); }
-        pause(4)   // results screen
+        if exists("label BEGINSWITH 'NO THANKS'") { tapButton("label BEGINSWITH 'NO THANKS'"); }
+        if btn("label == 'SAVE SCORE'").waitForExistence(timeout: 2) { tapButton("label == 'SAVE SCORE'") }
+        pause(5)   // results screen, briefly
 
-        // 7. Upgrades shop from the results screen, back, then title screen and Credits.
-        if tapButton("label == 'UPGRADES'", timeout: 3) {
-            pause(3.5)
+        // 7. Close the results, then UPGRADES and Credits from the title screen.
+        tapButton("label == 'Close'", 0.93, 0.03, timeout: 3)
+        pause(2)
+        if tapButton("label == 'UPGRADES'", 0.34, 0.66, timeout: 3) {
+            pause(4)
             tapButton("label == 'Close'", 0.93, 0.06)
             pause(2)
         }
-        tapButton("label == 'TITLE'", timeout: 3)
-        pause(2.5)
         if tapButton("label == 'Credits'", 0.661, 0.925, timeout: 3) {
             pause(4)
             tapButton("label == 'Close'", 0.93, 0.06)
         }
-        pause(2.5)
+        pause(2)
         log("done")
     }
 }

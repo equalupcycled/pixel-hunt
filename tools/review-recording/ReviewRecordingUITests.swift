@@ -88,12 +88,13 @@ final class ReviewRecordingUITests: XCTestCase {
 
     // ---- vision: find an animal in the sky from one small screenshot ----
     // Positions below (points, 402x874 iPhone) were measured on the build-6 recording frames.
-    let CLAIM_PT = CGPoint(x: 190, y: 511)        // daily reward: plain CLAIM $N button
+    let CLAIM_PT = CGPoint(x: 183, y: 538)        // daily reward: plain CLAIM $N button
     let HOWTO_PT = CGPoint(x: 253, y: 740)        // title: HOW TO PLAY
     let PLAY_PT = CGPoint(x: 201, y: 518)         // title: PLAY
     let UPGRADES_PT = CGPoint(x: 138, y: 574)     // title: UPGRADES
     let CREDITS_PT = CGPoint(x: 266, y: 818)      // title footer: Credits
-    let XCLOSE_PT = CGPoint(x: 376, y: 26)        // the X in the top-right of every panel
+    let XCLOSE_PT = CGPoint(x: 376, y: 27)        // the X on Results / Upgrades / Credits
+    let XHOW_PT = CGPoint(x: 376, y: 87)          // the X on How to Play (below the status bar / Dynamic Island)
     let PAUSE_PT = CGPoint(x: 375, y: 87)         // in-game pause button
     let RELOAD_PT = CGPoint(x: 330, y: 838)       // in-game RELOAD button
     let CONTINUE_PT = CGPoint(x: 201, y: 420)     // "OUT OF LUCK": CONTINUE THIS RUN (green)
@@ -129,6 +130,62 @@ final class ReviewRecordingUITests: XCTestCase {
     func isContinuePrompt(_ f: Frame) -> Bool {
         let g = pixel(f, CGPoint(x: 80, y: 420)), o = pixel(f, CGPoint(x: 80, y: 496))
         return g.1 > 140 && g.1 > g.0 + 40 && g.1 > g.2 + 30 && o.0 > 170 && o.1 < 120 && o.2 < 80
+    }
+
+    // ---- screen recognition from the small screenshot (positions in points on the 402x874 screen) ----
+    enum Scr: String { case daily, title, howto, game, cont, results, other }
+
+    func isOrange(_ c: (Int, Int, Int)) -> Bool { c.0 > 170 && c.1 < 120 && c.2 < 80 }
+    func isGreen(_ c: (Int, Int, Int)) -> Bool { c.1 > 140 && c.1 > c.0 + 40 && c.1 > c.2 + 30 }
+    func isBlue(_ c: (Int, Int, Int)) -> Bool { c.2 > 140 && c.2 > c.0 + 40 }   // bright sky only: dimmed overlays are darker
+    func isRed(_ c: (Int, Int, Int)) -> Bool { c.0 > 170 && c.1 < 90 && c.2 < 60 }
+
+    /// Which screen is showing. Colours measured on the build 6 and build 7 recordings.
+    func classify(_ f: Frame) -> Scr {
+        if isGreen(pixel(f, CGPoint(x: 80, y: 420))) && isOrange(pixel(f, CGPoint(x: 80, y: 496))) { return .cont }
+        if isOrange(pixel(f, CGPoint(x: 60, y: 160))) && isGreen(pixel(f, CGPoint(x: 60, y: 250))) { return .results }
+        let skyBlue = isBlue(pixel(f, CGPoint(x: 370, y: 300))) || isBlue(pixel(f, CGPoint(x: 20, y: 450)))
+        if isOrange(pixel(f, CGPoint(x: 60, y: 518))) {
+            if skyBlue { return .title }
+            if isOrange(pixel(f, CGPoint(x: 183, y: 538))) { return .daily }
+        }
+        if isRed(pixel(f, CGPoint(x: 376, y: 80))) && !skyBlue { return .howto }   // top edge of the X, above the white glyph
+        if skyBlue && isBlue(pixel(f, CGPoint(x: 60, y: 518))) { return .game }
+        return .other
+    }
+
+    func screen() -> Scr { guard let f = grab() else { return .other }; return classify(f) }
+
+    /// Wait until the screen is one of `want`. Returns the screen seen, or .other on timeout.
+    @discardableResult
+    func waitFor(_ want: [Scr], timeout: Double) -> Scr {
+        let end = Date().addingTimeInterval(timeout)
+        var s = screen()
+        while !want.contains(s) && Date() < end { pause(0.3); s = screen() }
+        log("wait for \(want.map { $0.rawValue }.joined(separator: "/")) -> \(s.rawValue)")
+        return s
+    }
+
+    /// Centre (points) of the red X close button, searched in the top-right corner (it sits at y~87 on How to Play and
+    /// the daily popup, but at y~27 on Results/Upgrades/Credits). nil if not found.
+    func findX(_ f: Frame) -> CGPoint? {
+        var sx = 0, sy = 0, n = 0
+        let x0 = Int(330 / cell)
+        let y1 = min(f.h, Int(130 / cell))
+        for y in 0..<y1 {
+            for x in x0..<f.w {
+                let i = (y * f.w + x) * 4
+                if isRed((Int(f.px[i]), Int(f.px[i+1]), Int(f.px[i+2]))) { sx += x; sy += y; n += 1 }
+            }
+        }
+        if n < 4 { return nil }
+        return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
+    }
+
+    /// Tap the red X (found in the screenshot), falling back to `fallback`.
+    func tapX(_ fallback: CGPoint, _ what: String) {
+        if let f = grab(), let p = findX(f) { tapPt(p.x, p.y); log("tap X (\(what)) at \(Int(p.x)),\(Int(p.y))") }
+        else { tapPt(fallback.x, fallback.y); log("tap X (\(what)) fallback \(Int(fallback.x)),\(Int(fallback.y))") }
     }
 
     /// Centroid (points) of the densest cluster of "animal coloured" pixels (not sky, cloud, text, ground) in the sky band.
@@ -188,7 +245,9 @@ final class ReviewRecordingUITests: XCTestCase {
             guard let cur = grab() else { pause(0.1); continue }
             grabDur = 0.7 * grabDur + 0.3 * Date().timeIntervalSince(tg)
             cycles += 1
-            if isContinuePrompt(cur) { log("continue prompt seen while hunting (shots \(shots))"); return (shots, true) }
+            let sc = classify(cur)
+            if sc == .cont { log("continue prompt seen while hunting (shots \(shots))"); return (shots, true) }
+            if sc != .game { log("hunt: screen is \(sc.rawValue), not shooting (shots \(shots))"); last = nil; continue }
             guard let p = detect(cur) else { last = nil; continue }
             seen += 1
             var target = p
@@ -365,59 +424,78 @@ final class ReviewRecordingUITests: XCTestCase {
         if !tapped { XCTFail("Could not open Pixel Hunt by tapping its icon (Home Screen, search, App Library)"); return }
         log("app in foreground")
 
-        // 2. Daily reward: plain CLAIM (not CLAIM 2X); waits for the title screen to load.
-        tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CLAIM_PT, timeout: 25)
-        pause(2.5)
-
-        // 3. HOW TO PLAY for a few seconds, then close it.
-        tapPt(HOWTO_PT.x, HOWTO_PT.y); log("tap HOW TO PLAY")
-        pause(5)
-        tapPt(XCLOSE_PT.x, XCLOSE_PT.y); log("tap Close (how to play)")
+        // 2. Wait for the daily reward (or the title), then plain CLAIM (not CLAIM 2X). Verified by screenshot.
+        var sc = waitFor([.daily, .title], timeout: 45)
+        if sc == .daily {
+            tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CLAIM_PT, timeout: 3)
+            pause(1.5)
+            sc = waitFor([.title], timeout: 12)
+            if sc != .title && screen() == .daily {
+                tapPt(CLAIM_PT.x, CLAIM_PT.y); log("tap CLAIM again")
+                sc = waitFor([.title], timeout: 12)
+            }
+        }
         pause(1.5)
 
-        // 4. PLAY (Auto Reload skipped; the run reloads by hand).
-        tapPt(PLAY_PT.x, PLAY_PT.y); log("tap PLAY")
-        pause(3)
-
-        // 5. Play: hunt, show the pause menu briefly, hunt again.
-        var ended = false
-        var (shots, e1) = hunt(seconds: 30)
-        ended = e1
-        log("shots so far \(shots) ended \(ended)")
-        if !ended {
-            tapPt(PAUSE_PT.x, PAUSE_PT.y); log("tap Pause")
-            pause(2.5)
-            tapButtonAt("label == 'RESUME'", CGPoint(x: 201, y: 393), timeout: 2)
-            pause(0.8)
-            let (s2, e2) = hunt(seconds: 28)
-            shots += s2; ended = e2
+        // 3. HOW TO PLAY for a few seconds, then close it with its X (found in the screenshot).
+        if screen() == .title {
+            tapPt(HOWTO_PT.x, HOWTO_PT.y); log("tap HOW TO PLAY")
+            if waitFor([.howto], timeout: 8) == .howto {
+                pause(4.5)
+                tapX(XHOW_PT, "how to play")
+                waitFor([.title], timeout: 8)
+            }
         }
+        pause(1)
+
+        // 4. PLAY (Auto Reload skipped; the run reloads by hand). Only if the title screen is showing.
+        for attempt in 0..<3 {
+            let s = screen()
+            if s == .game { break }
+            if s == .howto { tapX(XHOW_PT, "how to play still open"); waitFor([.title], timeout: 6); continue }
+            if s == .title { tapPt(PLAY_PT.x, PLAY_PT.y); log("tap PLAY") }
+            if waitFor([.game], timeout: 8) == .game { break }
+            log("PLAY attempt \(attempt) did not reach gameplay")
+        }
+        pause(1.5)
+
+        // 5. Play: hunt until the run ends (the "OUT OF LUCK" prompt), at most 60 s.
+        let (shots, endedHunt) = hunt(seconds: 60)
+        var ended = endedHunt
         log("total shots \(shots) ended \(ended)")
 
         // 6. Stop shooting so animals get away and the run ends; decline the continue right away (by coordinate).
-        let deadline = Date().addingTimeInterval(60)
+        let deadline = Date().addingTimeInterval(45)
         while !ended && Date() < deadline {
-            if let f = grab(), isContinuePrompt(f) { ended = true }
-            else { pause(0.4) }
+            if screen() == .cont { ended = true } else { pause(0.3) }
         }
         log("run ended: \(ended)")
-        tapPt(NOTHANKS_PT.x, NOTHANKS_PT.y); log("tap NO THANKS")
-        pause(1)
-        // results (GAME OVER) for about 5 s; a name/score save prompt, if any, is answered quickly
-        if btn("label == 'SAVE SCORE'").waitForExistence(timeout: 1.5) { tapButtonAt("label == 'SAVE SCORE'", CGPoint(x: 201, y: 500), timeout: 1) }
-        pause(4)
+        if screen() == .cont {
+            tapPt(NOTHANKS_PT.x, NOTHANKS_PT.y); log("tap NO THANKS")
+        }
+        let rs = waitFor([.results], timeout: 10)
+        // results (GAME OVER) for about 5 s
+        pause(rs == .results ? 5 : 2)
 
         // 7. Close the results, then UPGRADES and Credits from the title screen.
-        tapPt(XCLOSE_PT.x, XCLOSE_PT.y); log("tap Close (results)")
-        pause(2)
-        tapPt(UPGRADES_PT.x, UPGRADES_PT.y); log("tap UPGRADES")
-        pause(4)
-        tapPt(XCLOSE_PT.x, XCLOSE_PT.y); log("tap Close (upgrades)")
-        pause(2)
-        tapPt(CREDITS_PT.x, CREDITS_PT.y); log("tap Credits")
-        pause(4)
-        tapPt(XCLOSE_PT.x, XCLOSE_PT.y); log("tap Close (credits)")
-        pause(2)
+        if screen() == .results {
+            tapX(XCLOSE_PT, "results")
+            waitFor([.title], timeout: 8)
+        }
+        pause(1)
+        if screen() == .title {
+            tapPt(UPGRADES_PT.x, UPGRADES_PT.y); log("tap UPGRADES")
+            pause(4)
+            tapX(XCLOSE_PT, "upgrades")
+            waitFor([.title], timeout: 6)
+            pause(1.5)
+            tapPt(CREDITS_PT.x, CREDITS_PT.y); log("tap Credits")
+            pause(4)
+            tapX(XCLOSE_PT, "credits")
+            pause(2)
+        } else {
+            log("not on the title screen (\(screen().rawValue)); skipping UPGRADES and Credits")
+        }
         log("done")
     }
 }

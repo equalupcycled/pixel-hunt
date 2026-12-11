@@ -46,8 +46,25 @@ final class ReviewRecordingUITests: XCTestCase {
 
     func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 
+    /// Coordinate taps only: element.tap()/press() fail the whole test when the element is "not hittable".
     func tapPt(_ x: CGFloat, _ y: CGFloat) {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y)).tap()
+    }
+    func sbPt(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0)).withOffset(CGVector(dx: x, dy: y))
+    }
+    /// True if the element's centre is well inside the visible screen.
+    func onScreen(_ el: XCUIElement) -> Bool {
+        guard el.exists else { return false }
+        let f = el.frame
+        return f.width > 0 && f.height > 0 && f.midX > 10 && f.midX < W - 10 && f.midY > 40 && f.midY < H - 60
+    }
+    /// Tap an element by its centre coordinate if it is on screen. Never records a test failure.
+    @discardableResult
+    func tapIfOnScreen(_ el: XCUIElement, _ what: String) -> Bool {
+        guard onScreen(el) else { log("skip \(what): exists=\(el.exists)"); return false }
+        let f = el.frame
+        sbPt(f.midX, f.midY).tap(); log("tapped \(what) at \(Int(f.midX)),\(Int(f.midY))"); return true
     }
 
     func btn(_ pred: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: pred)).firstMatch }
@@ -148,19 +165,70 @@ final class ReviewRecordingUITests: XCTestCase {
         return shots
     }
 
-    /// Hide the UI-test runner's icon (Remove App > Remove from Home Screen; it stays installed in the App Library).
+    /// Best effort: hide the UI-test runner's icon (long-press > Remove App > Remove from Home Screen).
+    /// Every step is skipped with a log line if the element is missing or off screen; never fails the test.
     func hideRunnerIcon(_ sb: XCUIApplication) {
         let runner = sb.icons.matching(NSPredicate(format: "label BEGINSWITH 'AppUITests'")).firstMatch
-        guard runner.waitForExistence(timeout: 3) else { log("runner icon not on Home Screen"); return }
-        runner.press(forDuration: 1.3)
+        guard runner.waitForExistence(timeout: 3) else { log("runner icon not found; leaving it"); return }
+        guard onScreen(runner) else { log("runner icon off screen \(runner.frame); leaving it"); return }
+        let f = runner.frame
+        sbPt(f.midX, f.midY).press(forDuration: 1.3)
+        pause(1)
         let remove = sb.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove App'")).firstMatch
-        if remove.waitForExistence(timeout: 3) {
-            remove.tap()
-            let fromHome = sb.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove from Home Screen'")).firstMatch
-            if fromHome.waitForExistence(timeout: 3) { fromHome.tap(); log("runner icon removed from Home Screen") }
-            else { log("no 'Remove from Home Screen' button"); XCUIDevice.shared.press(.home) }
-        } else { log("no 'Remove App' menu"); XCUIDevice.shared.press(.home) }
+        guard remove.waitForExistence(timeout: 3), tapIfOnScreen(remove, "'Remove App'") else {
+            log("no 'Remove App' menu; leaving the runner icon"); XCUIDevice.shared.press(.home); pause(1); return
+        }
+        pause(1)
+        let fromHome = sb.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Remove from Home Screen'")).firstMatch
+        if fromHome.waitForExistence(timeout: 3), tapIfOnScreen(fromHome, "'Remove from Home Screen'") {
+            log("runner icon removed from Home Screen")
+        } else {
+            log("no 'Remove from Home Screen' button; cancelling")
+            let cancel = sb.buttons.matching(NSPredicate(format: "label ==[c] 'Cancel'")).firstMatch
+            if cancel.exists { tapIfOnScreen(cancel, "Cancel") }
+            XCUIDevice.shared.press(.home)
+        }
         pause(1.5)
+    }
+
+    /// Look for the Pixel Hunt icon on the Home Screen pages (swipe left, then right). Returns true if it is on screen.
+    func findOnHomePages(_ sb: XCUIApplication, _ icon: XCUIElement) -> Bool {
+        if onScreen(icon) { return true }
+        for _ in 0..<3 { sb.swipeLeft(); pause(1.5); if onScreen(icon) { return true } }
+        for _ in 0..<6 { sb.swipeRight(); pause(1.2); if onScreen(icon) { return true } }
+        return onScreen(icon)
+    }
+
+    /// Fallback: Spotlight search (swipe down on the Home Screen), type the name, tap the app result.
+    func openViaSearch(_ sb: XCUIApplication) -> Bool {
+        XCUIDevice.shared.press(.home); pause(1.5)
+        sbPt(W * 0.5, H * 0.45).press(forDuration: 0.05, thenDragTo: sbPt(W * 0.5, H * 0.75))
+        pause(2)
+        let field = sb.searchFields.firstMatch.exists ? sb.searchFields.firstMatch : sb.textFields.firstMatch
+        if field.exists { tapIfOnScreen(field, "search field"); pause(0.5) }
+        if field.exists && onScreen(field) { field.typeText("Pixel Hunt") } else { log("no usable search field; skipping typing") }
+        pause(2.5)
+        let res = sb.icons["Pixel Hunt"].exists ? sb.icons["Pixel Hunt"]
+            : sb.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Pixel Hunt'")).firstMatch
+        if res.waitForExistence(timeout: 4), tapIfOnScreen(res, "Pixel Hunt search result") {
+            log("opened Pixel Hunt from search"); return true
+        }
+        log("search fallback did not find a tappable Pixel Hunt result")
+        XCUIDevice.shared.press(.home); pause(1)
+        return false
+    }
+
+    /// Fallback: App Library (keep swiping left past the last Home Screen page), tap the Pixel Hunt icon there.
+    func openViaAppLibrary(_ sb: XCUIApplication) -> Bool {
+        XCUIDevice.shared.press(.home); pause(1.5)
+        for _ in 0..<6 {
+            sb.swipeLeft(); pause(1.5)
+            let ic = sb.icons["Pixel Hunt"]
+            if ic.exists && onScreen(ic) && tapIfOnScreen(ic, "Pixel Hunt in App Library") { log("opened Pixel Hunt from App Library"); return true }
+        }
+        log("App Library fallback did not find Pixel Hunt")
+        XCUIDevice.shared.press(.home)
+        return false
     }
 
     override func setUp() {
@@ -175,29 +243,26 @@ final class ReviewRecordingUITests: XCTestCase {
         W = min(screen.size.width, screen.size.height); H = max(screen.size.width, screen.size.height)
         log("screen \(W)x\(H) scale \(screen.scale)")
 
-        // 0. Not recorded yet: tidy the Home Screen and show the page with the Pixel Hunt icon.
+        // 0. Not recorded yet: settle on Home Screen page 1, hide the runner icon, find the Pixel Hunt icon.
         let sb = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        XCUIDevice.shared.press(.home); pause(2)
+        for _ in 0..<2 { XCUIDevice.shared.press(.home); pause(1.5) }
         hideRunnerIcon(sb)
-        XCUIDevice.shared.press(.home); pause(1.5)
-        XCUIDevice.shared.press(.home); pause(2)
+        for _ in 0..<2 { XCUIDevice.shared.press(.home); pause(1.5) }
         let icon = sb.icons["Pixel Hunt"]
         _ = icon.waitForExistence(timeout: 10)
-        var tries = 0
-        while !icon.isHittable && tries < 3 { sb.swipeLeft(); pause(1.5); tries += 1 }
-        tries = 0
-        while !icon.isHittable && tries < 4 { sb.swipeRight(); pause(1.5); tries += 1 }
-        log("icon exists \(icon.exists) hittable \(icon.isHittable)")
+        let onHome = findOnHomePages(sb, icon)
+        log("Pixel Hunt icon exists \(icon.exists) onScreen \(onHome)")
         log("ready")
         FileManager.default.createFile(atPath: "/tmp/phrec_ready", contents: Data("1".utf8), attributes: nil)
-        pause(6)   // run.sh starts recordVideo now; the video opens on this Home Screen page
+        pause(6)   // run.sh starts recordVideo now; the video opens on the Home Screen
 
-        // 1. Open Pixel Hunt from its Home Screen icon (no app.launch()).
-        guard icon.exists else { XCTFail("Pixel Hunt icon not found on the Home Screen"); return }
-        icon.tap(); log("tapped Home Screen icon")
-        if !app.wait(for: .runningForeground, timeout: 20) { log("app not in foreground after icon tap") }
+        // 1. Open Pixel Hunt by tapping its icon: Home Screen, else search, else App Library. Never app.launch().
+        var tapped = onHome && tapIfOnScreen(icon, "Pixel Hunt Home Screen icon")
+        if tapped && !app.wait(for: .runningForeground, timeout: 12) { log("app not in foreground after Home Screen icon tap"); tapped = false }
+        if !tapped { tapped = openViaSearch(sb); if tapped && !app.wait(for: .runningForeground, timeout: 12) { tapped = false } }
+        if !tapped { tapped = openViaAppLibrary(sb); if tapped && !app.wait(for: .runningForeground, timeout: 12) { tapped = false } }
+        if !tapped { XCTFail("Could not open Pixel Hunt by tapping its icon (Home Screen, search, App Library)"); return }
         pause(6)   // launch screen + web view load
-
         // 2. Daily reward: plain CLAIM (not the 2X button).
         tapButton("label BEGINSWITH 'CLAIM $'", 0.46, 0.58, timeout: 6)
         pause(2.5)

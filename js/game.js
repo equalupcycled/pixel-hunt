@@ -52,13 +52,22 @@ function text(str, x, y, sz = 1, color = '#fff', align = 'left', shadow = '#000'
 }
 
 // ---------------- sprites ----------------
+// Off-screen canvases (sprites, clouds) are painted once and reused with drawImage. WebKit (iOS WKWebView / Safari) may
+// purge their pixels under memory pressure, GPU-process restarts or app switches without telling us; they then draw as
+// transparent. Every painted canvas is registered with the function that paints it, so canvasGuard() can repaint them.
+const PAINTED = [];
+function painted(c, paint) { paint(c.getContext('2d')); PAINTED.push({ c, paint }); return c; }
+function repaintAll() {
+  for (const p of PAINTED) {
+    try { const g = p.c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, p.c.width, p.c.height); p.paint(g); } catch (e) {}
+  }
+}
 function makeSprite(rows, pal) {
   const h = rows.length, w = Math.max(...rows.map(r => r.length));
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const k = r[x]; if (pal[k]) { g.fillStyle = pal[k]; g.fillRect(x, y, 1, 1); } } });
-  return c;
+  return painted(c, g => rows.forEach((r, y) => { for (let x = 0; x < r.length; x++) { const k = r[x]; if (pal[k]) { g.fillStyle = pal[k]; g.fillRect(x, y, 1, 1); } } }));
 }
+const CANVAS_SENTINEL = painted(Object.assign(document.createElement('canvas'), { width: 1, height: 1 }), g => { g.fillStyle = '#ff00ff'; g.fillRect(0, 0, 1, 1); });
 const BIRD_UP = [
   '.....KK.........',
   '....KWWK........',
@@ -748,14 +757,16 @@ function hunterSprite(skinId) {
 const DECOY_SPR = makeSprite(ICONS.decoy, ICON_PAL);
 const CROWN = makeSprite(['Y.Y.Y', 'YYYYY', 'YRYRY'], { Y: '#ffd23f', R: '#ff3b3b' });
 function makeCloud(w, h) {
-  const c = document.createElement('canvas'); c.width = w + 4; c.height = h + 6; const g = c.getContext('2d');
-  const blob = (cx, cy, r, col) => { g.fillStyle = col; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) g.fillRect(cx + x, cy + y, 1, 1); };
-  const n = Math.max(3, Math.round(w / 8));
-  for (let i = 0; i < n; i++) blob(4 + i * (w - 6) / (n - 1), h * 0.7 + 1, Math.round(h * 0.35) + 1, '#cfe6ff');
-  for (let i = 0; i < n; i++) blob(4 + i * (w - 6) / (n - 1), h * 0.6, Math.round(h * 0.35) + (i % 2), '#ffffff');
-  blob(w * 0.45, h * 0.4, Math.round(h * 0.4), '#ffffff');
-  g.fillStyle = '#cfe6ff'; g.fillRect(2, Math.round(h * 0.95), w, 1);
-  return c;
+  const c = document.createElement('canvas'); c.width = w + 4; c.height = h + 6;
+  // Not registered in PAINTED: clouds are rebuilt by buildBg(), which canvasGuard() calls after a purge.
+  return ((paint) => { paint(c.getContext('2d')); return c; })(g => {
+    const blob = (cx, cy, r, col) => { g.fillStyle = col; for (let y = -r; y <= r; y++) for (let x = -r; x <= r; x++) if (x * x + y * y <= r * r) g.fillRect(cx + x, cy + y, 1, 1); };
+    const n = Math.max(3, Math.round(w / 8));
+    for (let i = 0; i < n; i++) blob(4 + i * (w - 6) / (n - 1), h * 0.7 + 1, Math.round(h * 0.35) + 1, '#cfe6ff');
+    for (let i = 0; i < n; i++) blob(4 + i * (w - 6) / (n - 1), h * 0.6, Math.round(h * 0.35) + (i % 2), '#ffffff');
+    blob(w * 0.45, h * 0.4, Math.round(h * 0.4), '#ffffff');
+    g.fillStyle = '#cfe6ff'; g.fillRect(2, Math.round(h * 0.95), w, 1);
+  });
 }
 
 // ---------------- backgrounds (one per map, generated) ----------------
@@ -3417,8 +3428,13 @@ function drawGlowEyes() {
   }
 }
 function render() {
+  // Start every frame from an opaque, cleared canvas. The game used to rely on the background image covering the whole
+  // canvas; when WebKit purged that image, old frames (title logo, red miss flashes) piled up on screen.
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  ctx.fillStyle = (curMap && SKIES[curMap.id] && SKIES[curMap.id][0]) || '#0d1b2a'; ctx.fillRect(0, 0, cvs.width, cvs.height);
   ctx.setTransform(S, 0, 0, S, 0, 0);
   ctx.imageSmoothingEnabled = false;
+  skyFlash = clamp(skyFlash, 0, 0.5); whiteFlash = clamp(whiteFlash, 0, 0.2);
   const sx = shake ? rand(-shake, shake) : 0, sy = shake ? rand(-shake, shake) : 0;
   ctx.save(); ctx.translate(sx, sy);
   ctx.drawImage(bg, 0, 0, W, H);
@@ -3665,11 +3681,37 @@ function fastForward(sec, opts) {
 // ---------------- loop ----------------
 let last = performance.now();
 let frameErrs = 0;
+function frameErr(e) { if (++frameErrs === 1 || frameErrs % 300 === 0) { console.error(e); window.PH_ERR && PH_ERR(e); } }
+// ---- canvas purge guard (iOS WKWebView): repaint off-screen canvases when WebKit has thrown their pixels away ----
+let guardT = 0, canvasRestores = 0;
+function canvasLost() {
+  try {
+    if (CANVAS_SENTINEL.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 0) return true;
+    if (bg && bg.getContext('2d').getImageData(0, 0, 1, 1).data[3] === 0) return true;
+  } catch (e) {}
+  return false;
+}
+function canvasGuard(force) {
+  if (!force && !canvasLost()) return false;
+  repaintAll();
+  for (const k in thumbCache) delete thumbCache[k];
+  try { buildBg(curMap && curMap.id); } catch (e) { frameErr(e); }
+  canvasRestores++; window.PH_CANVAS_RESTORES = canvasRestores;
+  console.warn('[PixelHunt] off-screen canvases were purged by the browser; repainted (' + canvasRestores + ')');
+  return true;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) canvasGuard(); });
+window.addEventListener('pageshow', () => canvasGuard());
+cvs.addEventListener('contextrestored', () => canvasGuard(true));
 function frame(now) {
   requestAnimationFrame(frame); // schedule first: one bad frame must never freeze the game
   const dt = clamp((now - last) / 1000, 0, 0.05); last = now;
-  try { update(dt); render(); frameErrs = 0; }
-  catch (e) { if (++frameErrs === 1 || frameErrs % 300 === 0) { console.error(e); window.PH_ERR && PH_ERR(e); } }
+  guardT -= dt; if (guardT <= 0) { guardT = 1; canvasGuard(); }
+  try { update(dt); frameErrs = 0; } catch (e) { frameErr(e); }
+  try { render(); } catch (e) {
+    frameErr(e);
+    try { for (let i = 0; i < 32; i++) ctx.restore(); } catch (e2) {} // drop save() levels a half-finished frame left behind
+  }
 }
 
 // ---------------- Remove Ads + Store (Google Play Billing in the Android app; web = no-charge test sheet only)
@@ -3799,6 +3841,7 @@ if ($('btn-privacy-choices')) $('btn-privacy-choices').addEventListener('click',
 window.PHToast = (a, b, amt) => toast(a, b, amt);
 
 refreshAdFreeUI(); refreshPrivacyChoices();
+{ const hc = $('how-continue'); if (hc && Ads.free()) hc.textContent = 'CONTINUE'; } // no-ad builds (iOS, ad-free): no ad wording
 resize(); resetRun(); syncAudio(); toTitle();
 // Android app: Google UMP consent first, then AdMob (ads.js), and Play Billing price/purchase recovery (iap.js).
 if (Ads.isNative) Ads.init();

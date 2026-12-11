@@ -1,0 +1,14 @@
+shift  -36 pt jitter  0: screens 1591/1826 = 87.13%  finders 1054/1054 = 100.00%
+shift  -36 pt jitter 10: screens 1591/1826 = 87.13%  finders 1054/1054 = 100.00%
+shift  -24 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  -24 pt jitter 10: screens 1802/1826 = 98.69%  finders 1054/1054 = 100.00%
+shift  -12 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  -12 pt jitter 10: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift   +0 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift   +0 pt jitter 10: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +12 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +12 pt jitter 10: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +24 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +24 pt jitter 10: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +36 pt jitter  0: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%
+shift  +36 pt jitter 10: screens 1826/1826 = 100.00%  finders 1054/1054 = 100.00%

@@ -1,0 +1,40 @@
+d2_box.bin: screens overall 5478/5478 = 100.00%
+  blank     489/ 489 100.0%
+  cont       83/  83 100.0%
+  daily    1197/1197 100.0%
+  game     1583/1583 100.0%
+  home       46/  46 100.0%
+  panel     887/ 887 100.0%
+  results   747/ 747 100.0%
+  title     446/ 446 100.0%
+ confusions: {}
+  finder claim  1197/1197 in window
+  finder cont   83/83 in window
+  finder no     83/83 in window
+  finder play   446/446 in window
+  finder up     446/446 in window
+  finder how    446/446 in window
+  finder cred   446/446 in window
+  X button on daily    1197/1197
+  X button on results  747/747
+  X button on panel    887/887
+d2_nn.bin: screens overall 5478/5478 = 100.00%
+  blank     489/ 489 100.0%
+  cont       83/  83 100.0%
+  daily    1197/1197 100.0%
+  game     1583/1583 100.0%
+  home       46/  46 100.0%
+  panel     887/ 887 100.0%
+  results   747/ 747 100.0%
+  title     446/ 446 100.0%
+ confusions: {}
+  finder claim  1197/1197 in window
+  finder cont   83/83 in window
+  finder no     83/83 in window
+  finder play   446/446 in window
+  finder up     446/446 in window
+  finder how    446/446 in window
+  finder cred   446/446 in window
+  X button on daily    1197/1197
+  X button on results  747/747
+  X button on panel    887/887

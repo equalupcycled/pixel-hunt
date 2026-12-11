@@ -1,0 +1,31 @@
+== detection vs hi-res truth (game windows) ==
+b6 {'frames': 361, 'bird_frames': 340, 'det': 332, 'det_in10': 325, 'det_in25': 325, 'empty_frames': 21, 'false_pos': 20}
+b7 {'frames': 306, 'bird_frames': 297, 'det': 293, 'det_in10': 284, 'det_in25': 285, 'empty_frames': 9, 'false_pos': 9}
+b9 {'frames': 943, 'bird_frames': 921, 'det': 916, 'det_in10': 887, 'det_in25': 888, 'empty_frames': 22, 'false_pos': 22}
+ALL {'frames': 1610, 'bird_frames': 1558, 'det': 1541, 'det_in10': 1496, 'det_in25': 1498, 'empty_frames': 52, 'false_pos': 51}
+ recall(det on bird frames) 98.9%, within hit zone(10pt) 96.0%, within 25pt 96.1%, false-pos on empty 98.1%
+== aim replay (hit = tap within 10 pt of the bird sprite box at tap time) ==
+  period 0.4 latency 0.3 lead x0.0: hit 1442/1492 = 96.6% (within 25pt: 97.9%)
+  period 0.4 latency 0.3 lead x0.5: hit 1421/1492 = 95.2% (within 25pt: 97.9%)
+  period 0.4 latency 0.3 lead x1.0: hit 1418/1492 = 95.0% (within 25pt: 96.6%)
+  period 0.4 latency 0.6 lead x0.0: hit 1216/1466 = 82.9% (within 25pt: 96.4%)
+  period 0.4 latency 0.6 lead x0.5: hit 1359/1466 = 92.7% (within 25pt: 95.2%)
+  period 0.4 latency 0.6 lead x1.0: hit 1329/1466 = 90.7% (within 25pt: 94.3%)
+  period 0.4 latency 1.0 lead x0.0: hit 868/1441 = 60.2% (within 25pt: 68.8%)
+  period 0.4 latency 1.0 lead x0.5: hit 1105/1441 = 76.7% (within 25pt: 88.7%)
+  period 0.4 latency 1.0 lead x1.0: hit 1128/1441 = 78.3% (within 25pt: 86.0%)
+  period 0.4 latency 1.5 lead x0.0: hit 610/1422 = 42.9% (within 25pt: 57.2%)
+  period 0.4 latency 1.5 lead x0.5: hit 811/1422 = 57.0% (within 25pt: 70.8%)
+  period 0.4 latency 1.5 lead x1.0: hit 902/1422 = 63.4% (within 25pt: 73.3%)
+  period 0.7 latency 0.3 lead x0.0: hit 1436/1484 = 96.8% (within 25pt: 98.0%)
+  period 0.7 latency 0.3 lead x0.5: hit 1436/1484 = 96.8% (within 25pt: 98.1%)
+  period 0.7 latency 0.3 lead x1.0: hit 1418/1484 = 95.6% (within 25pt: 97.2%)
+  period 0.7 latency 0.6 lead x0.0: hit 1205/1458 = 82.6% (within 25pt: 96.4%)
+  period 0.7 latency 0.6 lead x0.5: hit 1353/1458 = 92.8% (within 25pt: 95.6%)
+  period 0.7 latency 0.6 lead x1.0: hit 1303/1458 = 89.4% (within 25pt: 94.2%)
+  period 0.7 latency 1.0 lead x0.0: hit 860/1435 = 59.9% (within 25pt: 68.6%)
+  period 0.7 latency 1.0 lead x0.5: hit 1107/1435 = 77.1% (within 25pt: 87.5%)
+  period 0.7 latency 1.0 lead x1.0: hit 1116/1435 = 77.8% (within 25pt: 85.0%)
+  period 0.7 latency 1.5 lead x0.0: hit 609/1421 = 42.9% (within 25pt: 57.2%)
+  period 0.7 latency 1.5 lead x0.5: hit 793/1421 = 55.8% (within 25pt: 72.3%)
+  period 0.7 latency 1.5 lead x1.0: hit 913/1421 = 64.3% (within 25pt: 73.6%)

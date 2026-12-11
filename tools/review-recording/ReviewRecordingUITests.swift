@@ -1,8 +1,19 @@
 // App Review screen recording driver for Pixel Hunt (iOS, no ads / no IAP build).
 // Runs in the iPhone Simulator on Codemagic (workflow ios-sim-recording) while `simctl io recordVideo` records.
 // Plays the game like a person would: open it from its Home Screen icon, claim the daily reward (plain CLAIM),
-// open HOW TO PLAY, start a run, aim at moving animals found from screenshots (leading them by their speed),
-// pause/resume, let the run end, show the results briefly, then UPGRADES and Credits.
+// open HOW TO PLAY, start a run, aim at moving animals found from screenshots, reload by hand, let the run end,
+// show the results briefly, then UPGRADES and Credits.
+//
+// Robustness design (review-recording-next):
+//  * Screens are recognised from a 67x145 colour grid by region/blob features, not by single pixels, so layout shifts
+//    between runs (CLAIM y 511 vs 538, results panel y 160 vs 214, X at y 27 vs 88) do not matter.
+//  * Buttons are located by searching the screenshot for their colour blob; fixed points are only a last-resort fallback.
+//  * The vision code (between the VISION BEGIN/END markers) is pure computation; tools/review-recording/harness compiles
+//    that exact block on Linux and scores it against labelled frames from four real recordings.
+//  * Global time budget: results, Upgrades and Credits are reached about 150 s after the Home Screen icon tap whatever
+//    happened before. Every wait has a timeout and a fallback that moves the flow forward.
+//  * The starting gun holds 1 shell and reloads in 1.4 s: the RELOAD button colour (orange = empty, green = reloading,
+//    slate = loaded) is read from the screenshot and drives the shoot/reload cycle.
 // Before recording: pre-warm launch + terminate (off camera), so the recorded launch from the icon is not the cold one.
 // Before recording starts it hides the test-runner icon (Remove from Home Screen) and shows the Home Screen
 // page with Pixel Hunt, then prints "PHREC ready" so run.sh starts recordVideo right then (no dead air).
@@ -10,6 +21,250 @@ import XCTest
 import UIKit
 import CoreGraphics
 import ObjectiveC
+
+// MARK: VISION BEGIN (pure computation on a 67x145 RGBA grid; compiled and scored offline on Linux by tools/review-recording/harness)
+enum Scr: String { case home, blank, daily, title, panel, game, cont, results, other }
+enum ReloadState: String { case need, reloading, full, unknown }
+
+let CELL: Double = 6            // one grid cell = 6 pt on the 402x874 pt screen
+let SCR_W: Double = 402
+let SCR_H: Double = 874
+
+struct PHFrame { let w: Int; let h: Int; let px: [UInt8]; let t: Double }
+struct PHPoint { var x: Double; var y: Double }
+struct Blob { var x: Double; var y: Double; var w: Double; var h: Double; var n: Int; var fill: Double }
+
+@inline(__always) func rgbAt(_ f: PHFrame, _ x: Int, _ y: Int) -> (Int, Int, Int) {
+    let i = (y * f.w + x) * 4
+    return (Int(f.px[i]), Int(f.px[i + 1]), Int(f.px[i + 2]))
+}
+
+// ---- colour classes (measured on the b6/b7/b9/b10 frames; tolerant of box-averaged edges) ----
+func cOrange(_ c: (Int, Int, Int)) -> Bool { c.0 > 150 && c.0 - c.1 > 80 && c.1 > 30 && c.2 < 90 && c.0 - c.2 > 110 }
+func cGreen(_ c: (Int, Int, Int)) -> Bool { c.1 > 110 && c.1 - c.0 > 40 && c.1 - c.2 > 35 }
+func cBlueBtn(_ c: (Int, Int, Int)) -> Bool { c.2 > 110 && c.2 < 190 && c.2 - c.0 > 60 && c.0 < 90 && c.1 > 55 && c.1 < 125 }
+func cSky(_ c: (Int, Int, Int)) -> Bool { c.2 > 170 && c.2 - c.0 > 70 && c.1 > 100 }
+
+enum Kind { case orange, green, blue }
+func kindMask(_ k: Kind, _ c: (Int, Int, Int)) -> Bool {
+    switch k { case .orange: return cOrange(c); case .green: return cGreen(c); case .blue: return cBlueBtn(c) }
+}
+
+/// Connected blobs of one colour class. Cells within `gap` (Chebyshev) are joined, so text inside a button does not split it.
+func findBlobs(_ f: PHFrame, _ k: Kind, gap: Int = 1) -> [Blob] {
+    var seen = [Bool](repeating: false, count: f.w * f.h)
+    var mask = [Bool](repeating: false, count: f.w * f.h)
+    for y in 0..<f.h { for x in 0..<f.w { mask[y * f.w + x] = kindMask(k, rgbAt(f, x, y)) } }
+    var out: [Blob] = []
+    for y in 0..<f.h {
+        for x in 0..<f.w where mask[y * f.w + x] && !seen[y * f.w + x] {
+            var stack = [(x, y)]
+            seen[y * f.w + x] = true
+            var n = 0, sx = 0, sy = 0, minx = x, maxx = x, miny = y, maxy = y
+            while let (px, py) = stack.popLast() {
+                n += 1; sx += px; sy += py
+                if px < minx { minx = px }; if px > maxx { maxx = px }
+                if py < miny { miny = py }; if py > maxy { maxy = py }
+                for dy in -gap...gap {
+                    for dx in -gap...gap {
+                        let nx = px + dx, ny = py + dy
+                        if nx >= 0 && nx < f.w && ny >= 0 && ny < f.h && !seen[ny * f.w + nx] && mask[ny * f.w + nx] {
+                            seen[ny * f.w + nx] = true
+                            stack.append((nx, ny))
+                        }
+                    }
+                }
+            }
+            let bw = maxx - minx + 1, bh = maxy - miny + 1
+            out.append(Blob(x: Double(minx + maxx + 1) / 2 * CELL, y: Double(miny + maxy + 1) / 2 * CELL,
+                            w: Double(bw) * CELL, h: Double(bh) * CELL, n: n, fill: Double(n) / Double(bw * bh)))
+        }
+    }
+    return out
+}
+
+/// Everything the driver needs from one screenshot, computed once.
+struct Analysis {
+    var skyFrac = 0.0, darkFrac = 0.0, mean = 0.0
+    var orange: [Blob] = [], green: [Blob] = [], blue: [Blob] = []
+    var xBtn: PHPoint? = nil
+    var scr: Scr = .other
+    var reload: ReloadState = .unknown
+}
+
+func isWideBtn(_ b: Blob, minW: Double = 150) -> Bool { b.w >= minW && b.h >= 24 && b.h <= 80 && b.fill >= 0.4 }
+
+func findXButton(_ orange: [Blob]) -> PHPoint? {
+    var best: Blob? = nil
+    for b in orange where b.w >= 18 && b.w <= 54 && b.h >= 18 && b.h <= 54 && b.x > 300 && b.y < 150 && b.fill >= 0.3 {
+        if best == nil || b.n > best!.n { best = b }
+    }
+    if let b = best { return PHPoint(x: b.x, y: b.y) }
+    return nil
+}
+
+func reloadState(_ f: PHFrame) -> ReloadState {
+    // RELOAD button: ~129x51 pt at the bottom right. Orange = empty (needs reload), green fill = reloading, slate = loaded.
+    let x0 = Int(270 / CELL), x1 = min(f.w, Int(392 / CELL)), y0 = Int(816 / CELL), y1 = min(f.h, Int(862 / CELL))
+    if x1 <= x0 || y1 <= y0 { return .unknown }
+    var nO = 0, nG = 0, nS = 0, total = 0
+    for y in y0..<y1 {
+        for x in x0..<x1 {
+            let c = rgbAt(f, x, y); total += 1
+            if c.0 > 150 && c.0 - c.1 > 60 && c.0 - c.2 > 80 { nO += 1 }
+            else if c.1 > 100 && c.1 - c.0 > 25 && c.1 - c.2 > 15 { nG += 1 }
+            else if c.0 < 110 && c.1 > 45 && c.1 < 120 && c.2 > c.0 + 10 { nS += 1 }
+        }
+    }
+    if total == 0 { return .unknown }
+    if Double(nO) >= 0.3 * Double(total) { return .need }
+    if nG >= 2 { return .reloading }
+    if Double(nS) >= 0.25 * Double(total) { return .full }
+    return .unknown
+}
+
+func analyze(_ f: PHFrame) -> Analysis {
+    var a = Analysis()
+    let total = f.w * f.h
+    var sky = 0, dark = 0, sum = 0
+    for y in 0..<f.h {
+        for x in 0..<f.w {
+            let c = rgbAt(f, x, y)
+            if cSky(c) { sky += 1 }
+            if max(c.0, max(c.1, c.2)) < 80 { dark += 1 }
+            sum += c.0 + c.1 + c.2
+        }
+    }
+    a.skyFrac = Double(sky) / Double(total); a.darkFrac = Double(dark) / Double(total); a.mean = Double(sum) / Double(total * 3)
+    if a.darkFrac >= 0.9 { a.scr = .blank; return a }
+    a.orange = findBlobs(f, .orange, gap: 2)
+    a.green = findBlobs(f, .green, gap: 1)
+    a.blue = findBlobs(f, .blue, gap: 1)
+    a.xBtn = findXButton(a.orange)
+    a.reload = reloadState(f)
+    let wideO = a.orange.filter { isWideBtn($0) }
+    let wideG = a.green.filter { isWideBtn($0) }
+    if a.skyFrac >= 0.12 {
+        // bright backdrop: the title (PLAY button) or the game
+        if wideO.contains(where: { $0.w >= 250 && $0.y > 350 && $0.y < 720 }) { a.scr = .title } else { a.scr = .game }
+        return a
+    }
+    // dimmed backdrop: a popup is open
+    if let g = wideG.filter({ $0.w >= 250 && $0.h >= 48 }).max(by: { $0.n < $1.n }),
+       wideO.contains(where: { $0.w >= 250 && $0.y > g.y + 40 && $0.y < g.y + 110 }) {
+        a.scr = .cont; return a
+    }
+    if let o = wideO.min(by: { $0.y < $1.y }) {
+        let below = wideG.filter { $0.y > o.y && $0.y - o.y < 130 }.min(by: { $0.y < $1.y })
+        if let g = below { a.scr = (g.y - o.y) <= 75 ? .daily : .results } else { a.scr = o.y < 380 ? .results : .daily }
+        return a
+    }
+    if a.xBtn != nil { a.scr = .panel; return a }
+    if a.mean > 90 && a.darkFrac < 0.3 { a.scr = .home; return a }
+    // a dark game scene (later rounds are dusk/night): big green ground blob at the bottom, no popup
+    if a.green.contains(where: { $0.w >= 300 && $0.h >= 100 }) { a.scr = .game; return a }
+    a.scr = .other
+    return a
+}
+
+func classify(_ f: PHFrame) -> Scr { analyze(f).scr }
+
+// ---- button finders (points) ----
+func findPlay(_ a: Analysis) -> PHPoint? {
+    let c = a.orange.filter { isWideBtn($0, minW: 250) && $0.y > 350 && $0.y < 720 }.max(by: { $0.w < $1.w })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+func findUpgrades(_ a: Analysis) -> PHPoint? {
+    guard let p = findPlay(a) else { return nil }
+    let c = a.orange.filter { $0.w >= 60 && $0.w <= 150 && $0.h >= 18 && $0.h <= 50 && $0.y > p.y + 20 && $0.y < p.y + 110 }.min(by: { $0.x < $1.x })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+func findHowTo(_ a: Analysis) -> PHPoint? {
+    guard let p = findPlay(a) else { return nil }
+    let c = a.blue.filter { $0.w >= 80 && $0.w <= 150 && $0.h >= 18 && $0.h <= 50 && $0.y > p.y + 120 }.max(by: { $0.y < $1.y })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+/// The "Credits" link is plain footer text; it sits at a fixed offset below/right of HOW TO PLAY (measured: +13, +79 pt).
+func findCredits(_ a: Analysis) -> PHPoint? {
+    guard let h = findHowTo(a) else { return nil }
+    return PHPoint(x: h.x + 13, y: h.y + 79)
+}
+func findClaim(_ a: Analysis) -> PHPoint? {
+    let c = a.orange.filter { isWideBtn($0) && $0.y > 300 && $0.y < 700 }.max(by: { $0.n < $1.n })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+func findNoThanks(_ a: Analysis) -> PHPoint? {
+    guard let g = a.green.filter({ isWideBtn($0) && $0.w >= 250 && $0.h >= 48 }).max(by: { $0.n < $1.n }) else { return nil }
+    let c = a.orange.filter { isWideBtn($0) && $0.y > g.y + 40 && $0.y < g.y + 110 }.min(by: { $0.y < $1.y })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+func findContinue(_ a: Analysis) -> PHPoint? {
+    let c = a.green.filter { isWideBtn($0) && $0.w >= 250 && $0.h >= 48 }.max(by: { $0.n < $1.n })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+/// Lowest wide orange button on a popup (QUIT TO TITLE on the pause menu).
+func findLowestWideOrange(_ a: Analysis) -> PHPoint? {
+    let c = a.orange.filter { isWideBtn($0) }.max(by: { $0.y < $1.y })
+    return c.map { PHPoint(x: $0.x, y: $0.y) }
+}
+func findReload(_ a: Analysis) -> PHPoint {
+    let c = a.orange.filter { $0.w >= 90 && $0.w <= 170 && $0.h >= 30 && $0.h <= 66 && $0.x > 250 && $0.y > 780 }.max(by: { $0.n < $1.n })
+    if let b = c { return PHPoint(x: b.x, y: b.y) }
+    return PHPoint(x: 330, y: 838)
+}
+
+// ---- animal detection ----
+/// Centroid (points) and mass (cells) of the densest cluster of animal-coloured cells in the sky band.
+func detectBird(_ f: PHFrame) -> (p: PHPoint, mass: Int)? {
+    let y0 = Int(64 / CELL), y1 = Int(0.69 * SCR_H / CELL)
+    let B = 6, bw = f.w / B + 1, bh = f.h / B + 1
+    var hist = [Int](repeating: 0, count: bw * bh)
+    var total = 0
+    func animal(_ x: Int, _ y: Int) -> Bool {
+        let c = rgbAt(f, x, y)
+        if c.2 > c.0 + 40 { return false }                       // sky
+        if c.0 > 200 && c.1 > 200 { return false }                // cloud, sun, text
+        if Double(x) * CELL > 340 && Double(y) * CELL < 118 { return false }   // pause button
+        return true
+    }
+    for y in y0..<y1 { for x in 0..<f.w where animal(x, y) { hist[(y / B) * bw + x / B] += 1; total += 1 } }
+    if total < 4 || total > 1200 { return nil }
+    var best = -1, bi = 0, bj = 0
+    for j in 0..<bh {
+        for i in 0..<bw {
+            var s = 0
+            for dj in -1...1 { for di in -1...1 {
+                let jj = j + dj, ii = i + di
+                if jj >= 0 && jj < bh && ii >= 0 && ii < bw { s += hist[jj * bw + ii] }
+            } }
+            if s > best { best = s; bi = i; bj = j }
+        }
+    }
+    if best < 4 { return nil }
+    var sx = 0, sy = 0, n = 0
+    for y in max(y0, (bj - 1) * B)..<min(y1, (bj + 2) * B) {
+        for x in max(0, (bi - 1) * B)..<min(f.w, (bi + 2) * B) where animal(x, y) { sx += x; sy += y; n += 1 }
+    }
+    if n < 4 { return nil }
+    return (PHPoint(x: (Double(sx) / Double(n) + 0.5) * CELL, y: (Double(sy) / Double(n) + 0.5) * CELL), n)
+}
+
+/// Where to tap: the detection, moved along the velocity measured since the previous detection by the time
+/// until the tap lands (`latency`). `prev` is the previous cycle's (position, time).
+func aimPoint(cur: PHPoint, curT: Double, prev: (p: PHPoint, t: Double)?, latency: Double, leadScale: Double = 0.6) -> PHPoint {
+    var t = cur
+    if let l = prev {
+        let dt = curT - l.t
+        let dx = cur.x - l.p.x, dy = cur.y - l.p.y
+        if dt > 0.08 && dt < 2.5 && abs(dx) < 220 && abs(dy) < 160 {
+            t.x += max(-90, min(90, dx / dt * latency * leadScale))
+            t.y += max(-60, min(60, dy / dt * latency * leadScale))
+        }
+    }
+    t.x = max(8, min(SCR_W - 8, t.x)); t.y = max(0.10 * SCR_H, min(0.69 * SCR_H, t.y))
+    return t
+}
+// MARK: VISION END
 
 final class ReviewRecordingUITests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.cachebrands.pixelhunt")
@@ -86,239 +341,216 @@ final class ReviewRecordingUITests: XCTestCase {
 
     func exists(_ pred: String) -> Bool { btn(pred).exists }
 
-    // ---- vision: find an animal in the sky from one small screenshot ----
-    // Positions below (points, 402x874 iPhone) were measured on the build-6 recording frames.
-    let CLAIM_PT = CGPoint(x: 183, y: 538)        // daily reward: plain CLAIM $N button
-    let HOWTO_PT = CGPoint(x: 253, y: 740)        // title: HOW TO PLAY
-    let PLAY_PT = CGPoint(x: 201, y: 518)         // title: PLAY
-    let UPGRADES_PT = CGPoint(x: 138, y: 574)     // title: UPGRADES
-    let CREDITS_PT = CGPoint(x: 266, y: 818)      // title footer: Credits
-    let XCLOSE_PT = CGPoint(x: 376, y: 27)        // the X on Results / Upgrades / Credits
-    let XHOW_PT = CGPoint(x: 376, y: 87)          // the X on How to Play (below the status bar / Dynamic Island)
-    let PAUSE_PT = CGPoint(x: 375, y: 87)         // in-game pause button
-    let RELOAD_PT = CGPoint(x: 330, y: 838)       // in-game RELOAD button
-    let CONTINUE_PT = CGPoint(x: 201, y: 420)     // "OUT OF LUCK": CONTINUE THIS RUN (green)
-    let NOTHANKS_PT = CGPoint(x: 201, y: 496)     // "OUT OF LUCK": NO THANKS (orange)
 
-    struct Frame { let w: Int; let h: Int; let px: [UInt8]; let t: Date }
-    let cell: CGFloat = 6
+    // ---- fallback points (points, 402x874 screen); only used when a blob search finds nothing ----
+    let HOWTO_PT = PHPoint(x: 253, y: 740)        // title: HOW TO PLAY
+    let PLAY_PT = PHPoint(x: 201, y: 518)         // title: PLAY
+    let UPGRADES_PT = PHPoint(x: 138, y: 574)     // title: UPGRADES
+    let CREDITS_PT = PHPoint(x: 266, y: 818)      // title footer: Credits link
+    let CLAIM_PT = PHPoint(x: 183, y: 525)        // daily reward CLAIM (y is 511 or 538 depending on the run)
+    let PAUSE_PT = PHPoint(x: 375, y: 87)         // in-game pause button
+    let RELOAD_PT = PHPoint(x: 330, y: 838)       // in-game RELOAD button
+    let NOTHANKS_PT = PHPoint(x: 201, y: 496)     // "OUT OF LUCK": NO THANKS
+    let XTOP_PTS = [PHPoint(x: 376, y: 27), PHPoint(x: 376, y: 88)]   // the X is at y~27 or y~88 depending on the screen
 
-    func grab() -> Frame? {
-        let t = Date()
+    var launchT = Date()                          // the Home Screen icon tap; the global time budget counts from here
+    func el() -> Double { Date().timeIntervalSince(launchT) }
+
+    // ---- screenshots ----
+    /// One small screenshot as a 67x145 grid (6 pt cells). High-quality downscale = area average (the harness scored both).
+    func grab() -> PHFrame? {
+        let t = ProcessInfo.processInfo.systemUptime
         guard let cg = XCUIScreen.main.screenshot().image.cgImage else { return nil }
-        let w = Int(W / cell), h = Int(H / cell)
+        let w = Int(W / CGFloat(CELL)), h = Int(H / CGFloat(CELL))
         var px = [UInt8](repeating: 0, count: w * h * 4)
         let ok: Bool = px.withUnsafeMutableBytes { ptr -> Bool in
             guard let ctx = CGContext(data: ptr.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                       space: CGColorSpaceCreateDeviceRGB(),
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-            ctx.interpolationQuality = .low
+            ctx.interpolationQuality = .high
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
             return true
         }
-        return ok ? Frame(w: w, h: h, px: px, t: t) : nil
+        let t1 = ProcessInfo.processInfo.systemUptime
+        return ok ? PHFrame(w: w, h: h, px: px, t: (t + t1) / 2) : nil
     }
+    func look() -> (f: PHFrame, a: Analysis)? { guard let f = grab() else { return nil }; return (f, analyze(f)) }
+    func currentScreen() -> Scr { look()?.a.scr ?? .other }
 
-    func pixel(_ f: Frame, _ pt: CGPoint) -> (Int, Int, Int) {
-        let x = max(0, min(f.w - 1, Int(pt.x / cell))), y = max(0, min(f.h - 1, Int(pt.y / cell)))
-        let i = (y * f.w + x) * 4
-        return (Int(f.px[i]), Int(f.px[i+1]), Int(f.px[i+2]))
-    }
+    func isPopup(_ s: Scr) -> Bool { s == .panel || s == .results || s == .daily || s == .cont }
 
-    /// The "OUT OF LUCK" prompt has a green CONTINUE button above an orange NO THANKS button, mid-screen.
-    /// Sampled at x=80 (left of the button text) on the build-6 frames: green (102,183,110), orange (214,73,27).
-    func isContinuePrompt(_ f: Frame) -> Bool {
-        let g = pixel(f, CGPoint(x: 80, y: 420)), o = pixel(f, CGPoint(x: 80, y: 496))
-        return g.1 > 140 && g.1 > g.0 + 40 && g.1 > g.2 + 30 && o.0 > 170 && o.1 < 120 && o.2 < 80
-    }
-
-    // ---- screen recognition from the small screenshot (positions in points on the 402x874 screen) ----
-    enum Scr: String { case daily, title, howto, game, cont, results, other }
-
-    func isOrange(_ c: (Int, Int, Int)) -> Bool { c.0 > 170 && c.1 < 120 && c.2 < 80 }
-    func isGreen(_ c: (Int, Int, Int)) -> Bool { c.1 > 140 && c.1 > c.0 + 40 && c.1 > c.2 + 30 }
-    func isBlue(_ c: (Int, Int, Int)) -> Bool { c.2 > 140 && c.2 > c.0 + 40 }   // bright sky only: dimmed overlays are darker
-    func isRed(_ c: (Int, Int, Int)) -> Bool { c.0 > 170 && c.1 < 90 && c.2 < 60 }
-
-    /// Which screen is showing. Colours measured on the build 6 and build 7 recordings.
-    func classify(_ f: Frame) -> Scr {
-        if isGreen(pixel(f, CGPoint(x: 80, y: 420))) && isOrange(pixel(f, CGPoint(x: 80, y: 496))) { return .cont }
-        if isOrange(pixel(f, CGPoint(x: 60, y: 160))) && isGreen(pixel(f, CGPoint(x: 60, y: 250))) { return .results }
-        // build 9 layout: PLAY AGAIN at y~214, AUTO RELOAD at y~309 (panel sits lower than in build 6)
-        if isOrange(pixel(f, CGPoint(x: 60, y: 214))) && isGreen(pixel(f, CGPoint(x: 60, y: 309))) { return .results }
-        let skyBlue = isBlue(pixel(f, CGPoint(x: 370, y: 300))) || isBlue(pixel(f, CGPoint(x: 20, y: 450)))
-        if isOrange(pixel(f, CGPoint(x: 60, y: 518))) {
-            if skyBlue { return .title }
-            return .daily   // CLAIM sits at y~511 or y~538 depending on the layout; (60,518) is on it in both
-        }
-        if isRed(pixel(f, CGPoint(x: 376, y: 80))) && !skyBlue { return .howto }   // top edge of the X, above the white glyph
-        if skyBlue && isBlue(pixel(f, CGPoint(x: 60, y: 518))) { return .game }
-        return .other
-    }
-
-    func currentScreen() -> Scr { guard let f = grab() else { return .other }; return classify(f) }
-
-    /// Wait until the screen is one of `want`. Returns the screen seen, or .other on timeout.
+    /// Wait until the screen is one of `want`, at most `timeout` s. Returns the last analysis (nil if no screenshot at all).
     @discardableResult
-    func waitFor(_ want: [Scr], timeout: Double) -> Scr {
+    func waitFor(_ want: [Scr], timeout: Double, tag: String = "") -> Analysis? {
         let end = Date().addingTimeInterval(timeout)
-        var s = currentScreen()
-        while !want.contains(s) && Date() < end { pause(0.3); s = currentScreen() }
-        log("wait for \(want.map { $0.rawValue }.joined(separator: "/")) -> \(s.rawValue)")
-        return s
-    }
-
-    /// Centre (points) of the red X close button, searched in the top-right corner (it sits at y~87 on How to Play and
-    /// the daily popup, but at y~27 on Results/Upgrades/Credits). nil if not found.
-    func findX(_ f: Frame) -> CGPoint? {
-        var sx = 0, sy = 0, n = 0
-        let x0 = Int(330 / cell)
-        let y1 = min(f.h, Int(130 / cell))
-        for y in 0..<y1 {
-            for x in x0..<f.w {
-                let i = (y * f.w + x) * 4
-                if isRed((Int(f.px[i]), Int(f.px[i+1]), Int(f.px[i+2]))) { sx += x; sy += y; n += 1 }
+        var lastA: Analysis? = nil
+        var lastLogged: Scr? = nil
+        repeat {
+            if let (_, a) = look() {
+                lastA = a
+                if a.scr != lastLogged { log("  [\(tag)] screen \(a.scr.rawValue)"); lastLogged = a.scr }
+                if want.contains(a.scr) { return a }
             }
-        }
-        if n < 4 { return nil }
-        return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
+            pause(0.25)
+        } while Date() < end
+        log("wait for \(want.map { $0.rawValue }.joined(separator: "/")) timed out after \(Int(timeout)) s (last \(lastA?.scr.rawValue ?? "none"))")
+        return lastA
     }
 
-    /// Centre (points) of the largest orange button whose centre is inside the given box (points). nil if none.
-    func findOrangeButton(_ f: Frame, x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat) -> CGPoint? {
-        let cx0 = max(0, Int(x0 / cell)), cx1 = min(f.w, Int(x1 / cell))
-        let cy0 = max(0, Int(y0 / cell)), cy1 = min(f.h, Int(y1 / cell))
-        var seen = [Bool](repeating: false, count: f.w * f.h)
-        func orangeAt(_ x: Int, _ y: Int) -> Bool {
-            let i = (y * f.w + x) * 4
-            return isOrange((Int(f.px[i]), Int(f.px[i+1]), Int(f.px[i+2])))
-        }
-        var best = 0
-        var bestPt: CGPoint? = nil
-        for y in cy0..<cy1 {
-            for x in cx0..<cx1 where !seen[y * f.w + x] && orangeAt(x, y) {
-                var stack = [(x, y)]
-                seen[y * f.w + x] = true
-                var n = 0, sx = 0, sy = 0
-                var minx = x, maxx = x, miny = y, maxy = y
-                while let (px, py) = stack.popLast() {
-                    n += 1; sx += px; sy += py
-                    minx = min(minx, px); maxx = max(maxx, px); miny = min(miny, py); maxy = max(maxy, py)
-                    for (nx, ny) in [(px+1, py), (px-1, py), (px, py+1), (px, py-1)] {
-                        if nx >= 0 && nx < f.w && ny >= 0 && ny < f.h && !seen[ny * f.w + nx] && orangeAt(nx, ny) {
-                            seen[ny * f.w + nx] = true
-                            stack.append((nx, ny))
-                        }
-                    }
-                }
-                let wpt = CGFloat(maxx - minx + 1) * cell, hpt = CGFloat(maxy - miny + 1) * cell
-                if wpt >= 150 && hpt >= 25 && hpt <= 90 && n > best {
-                    best = n
-                    bestPt = CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
-                }
-            }
-        }
-        return bestPt
+    // ---- taps ----
+    // The game canvas makes XCUIApplication coordinate taps slow (hierarchy snapshot, 1-5 s on a heavy page). A coordinate on the
+    // (tiny) SpringBoard app lands on the same screen point much faster. Use whichever measures faster; fall back to the app
+    // coordinate if SpringBoard taps do not seem to register (checked via the RELOAD button state in hunt()).
+    var sbN = 0, sbSum = 0.0, appN = 0, appSum = 0.0
+    var sbBroken = false
+    func tapMethod() -> String {
+        if sbBroken { return "app" }
+        if sbN < 3 { return "sb" }
+        let sbMean = sbSum / Double(sbN)
+        if appN < 3 { return sbMean > 1.2 ? "app" : "sb" }
+        return sbMean <= appSum / Double(appN) ? "sb" : "app"
+    }
+    /// Tap a point (points); returns how long the tap call took.
+    @discardableResult
+    func tapFast(_ p: PHPoint) -> Double {
+        let m = tapMethod()
+        let ts = Date()
+        if m == "sb" { sbPt(CGFloat(p.x), CGFloat(p.y)).tap() } else { tapPt(CGFloat(p.x), CGFloat(p.y)) }
+        let d = Date().timeIntervalSince(ts)
+        if m == "sb" { sbN += 1; sbSum += d } else { appN += 1; appSum += d }
+        return d
+    }
+    func tapAt(_ p: PHPoint, _ what: String, found: Bool) {
+        tapPt(CGFloat(p.x), CGFloat(p.y))
+        log("tap \(what) at \(Int(p.x)),\(Int(p.y)) (\(found ? "found" : "fallback"))")
+    }
+    /// Tap the X close button (found as a small orange square top right; falls back to the two known positions).
+    var xTry = 0
+    func tapX(_ a: Analysis?, _ what: String) {
+        if let p = a?.xBtn { tapAt(p, "X (\(what))", found: true); return }
+        let p = XTOP_PTS[xTry % XTOP_PTS.count]; xTry += 1
+        tapAt(p, "X (\(what))", found: false)
     }
 
-    /// Tap the plain CLAIM button of the daily reward, located in the screenshot (its height differs between runs).
-    func tapClaim() {
-        if let f = grab(), let p = findOrangeButton(f, x0: 40, x1: 362, y0: 440, y1: 600) {
-            tapPt(p.x, p.y); log("tap CLAIM (found) at \(Int(p.x)),\(Int(p.y))")
-        } else {
-            tapButtonAt("label BEGINSWITH 'CLAIM' AND NOT (label CONTAINS '2X')", CGPoint(x: 183, y: 520), timeout: 3)
+    // ---- navigation helpers: every step verifies by screenshot and has a fallback ----
+    /// Tap `pt` until the screen satisfies `want` (max `tries`, each waiting up to `wait` s). Re-searches the button each try.
+    @discardableResult
+    func tapUntil(_ what: String, want: (Scr) -> Bool, tries: Int, wait: Double, locate: (Analysis?) -> (PHPoint, Bool)) -> Bool {
+        for k in 0..<tries {
+            let a = look()?.a
+            if let a = a, want(a.scr), k > 0 { return true }
+            let (p, found) = locate(a)
+            tapAt(p, "\(what) [try \(k + 1)]", found: found)
+            let end = Date().addingTimeInterval(wait)
+            repeat {
+                pause(0.3)
+                if let s = look()?.a.scr, want(s) { return true }
+            } while Date() < end
         }
+        log("\(what): screen did not change after \(tries) tries")
+        return false
     }
 
-    /// Tap the red X (found in the screenshot), falling back to `fallback`.
-    func tapX(_ fallback: CGPoint, _ what: String) {
-        if let f = grab(), let p = findX(f) { tapPt(p.x, p.y); log("tap X (\(what)) at \(Int(p.x)),\(Int(p.y))") }
-        else { tapPt(fallback.x, fallback.y); log("tap X (\(what)) fallback \(Int(fallback.x)),\(Int(fallback.y))") }
-    }
-
-    /// Centroid (points) of the densest cluster of "animal coloured" pixels (not sky, cloud, text, ground) in the sky band.
-    /// O(pixels): a coarse bucket histogram picks the densest 3x3 bucket neighbourhood, then a centroid of its pixels.
-    func detect(_ f: Frame) -> CGPoint? {
-        let y0 = Int(0.14 * CGFloat(f.h)), y1 = Int(0.71 * CGFloat(f.h))
-        let B = 6, bw = f.w / B + 1, bh = f.h / B + 1
-        var hist = [Int](repeating: 0, count: bw * bh)
-        var total = 0
-        for y in y0..<y1 {
-            for x in 0..<f.w {
-                let i = (y * f.w + x) * 4
-                let r = Int(f.px[i]), g = Int(f.px[i+1]), b = Int(f.px[i+2])
-                if b > r + 40 { continue }                 // blue sky (day, dusk, night)
-                if r > 200 && g > 200 { continue }         // clouds, white text, muzzle flash, sun
-                if CGFloat(x) * cell > 330 && CGFloat(y) * cell < 140 { continue }   // pause button
-                hist[(y / B) * bw + x / B] += 1; total += 1
-            }
-        }
-        if total < 5 || total > 1200 { return nil }         // nothing there, or a non-sky screen
-        var best = -1, bi = 0, bj = 0
-        for j in 0..<bh {
-            for i in 0..<bw {
-                var s = 0
-                for dj in -1...1 { for di in -1...1 {
-                    let jj = j + dj, ii = i + di
-                    if jj >= 0 && jj < bh && ii >= 0 && ii < bw { s += hist[jj * bw + ii] }
-                } }
-                if s > best { best = s; bi = i; bj = j }
-            }
-        }
-        if best < 5 { return nil }
-        var sx = 0, sy = 0, n = 0
-        for y in max(y0, (bj - 1) * B)..<min(y1, (bj + 2) * B) {
-            for x in max(0, (bi - 1) * B)..<min(f.w, (bi + 2) * B) {
-                let i = (y * f.w + x) * 4
-                let r = Int(f.px[i]), g = Int(f.px[i+1]), b = Int(f.px[i+2])
-                if b > r + 40 || (r > 200 && g > 200) { continue }
-                if CGFloat(x) * cell > 330 && CGFloat(y) * cell < 140 { continue }
-                sx += x; sy += y; n += 1
-            }
-        }
-        if n < 5 { return nil }
-        return CGPoint(x: (CGFloat(sx) / CGFloat(n) + 0.5) * cell, y: (CGFloat(sy) / CGFloat(n) + 0.5) * cell)
-    }
-
-    /// Hunt for up to `seconds`: one small screenshot, one tap per cycle. The animal's velocity comes from the previous
-    /// cycle's detection; the tap leads it by the measured screenshot+tap latency. RELOAD every second shot.
-    /// Returns (shots, endedEarly): endedEarly is true as soon as the "OUT OF LUCK" prompt is on screen.
-    func hunt(seconds: Double) -> (Int, Bool) {
-        let end = Date().addingTimeInterval(seconds)
-        var shots = 0, cycles = 0, seen = 0
-        var tapDur = 0.35, grabDur = 0.5
-        var last: (p: CGPoint, t: Date)? = nil
+    /// From any popup / prompt, get back to the title screen (or the game). Used as the "move on" fallback everywhere.
+    @discardableResult
+    func goToTitle(maxSeconds: Double, tag: String) -> Bool {
+        let end = Date().addingTimeInterval(maxSeconds)
         while Date() < end {
-            let tg = Date()
-            guard let cur = grab() else { pause(0.1); continue }
-            grabDur = 0.7 * grabDur + 0.3 * Date().timeIntervalSince(tg)
-            cycles += 1
-            let sc = classify(cur)
-            if sc == .cont { log("continue prompt seen while hunting (shots \(shots))"); return (shots, true) }
-            if sc != .game { log("hunt: screen is \(sc.rawValue), not shooting (shots \(shots))"); last = nil; continue }
-            guard let p = detect(cur) else { last = nil; continue }
-            seen += 1
-            var target = p
-            if let l = last {
-                let dt = cur.t.timeIntervalSince(l.t)
-                let dx = p.x - l.p.x, dy = p.y - l.p.y
-                if dt > 0.08 && dt < 3.0 && abs(dx) < 260 && abs(dy) < 200 {
-                    let lead = Date().timeIntervalSince(cur.t) + 0.8 * tapDur
-                    target.x += max(-110, min(110, dx / CGFloat(dt) * CGFloat(lead)))
-                    target.y += max(-70, min(70, dy / CGFloat(dt) * CGFloat(lead)))
-                }
+            guard let (_, a) = look() else { pause(0.5); continue }
+            switch a.scr {
+            case .title: return true
+            case .daily:
+                let p = findClaim(a) ?? CLAIM_PT; tapAt(p, "CLAIM (\(tag))", found: findClaim(a) != nil)
+            case .cont:
+                let p = findNoThanks(a) ?? NOTHANKS_PT; tapAt(p, "NO THANKS (\(tag))", found: findNoThanks(a) != nil)
+            case .results, .panel:
+                tapX(a, tag)
+            case .game, .blank, .home, .other:
+                break
             }
-            last = (p, cur.t)
-            target.x = max(8, min(W - 8, target.x)); target.y = max(0.14 * H, min(0.74 * H, target.y))
-            let ts = Date()
-            tapPt(target.x, target.y); shots += 1
-            tapDur = 0.7 * tapDur + 0.3 * min(1.0, Date().timeIntervalSince(ts))
-            // The starting gun holds 1 shell, so reload after every shot (a no-op while the gun is full).
-            tapPt(RELOAD_PT.x, RELOAD_PT.y)
-            pause(0.9)   // reload takes a moment; shooting while reloading does nothing
+            pause(1.6)
         }
-        log("hunt done: cycles \(cycles) seen \(seen) shots \(shots) grab \(String(format: "%.2f", grabDur))s tap \(String(format: "%.2f", tapDur))s")
-        return (shots, false)
+        return currentScreen() == .title
+    }
+
+    enum HuntEnd: String { case cont, popup, timeout, lost }
+
+    /// Shoot / reload loop until `end`. Closed loop on what the screenshot shows:
+    ///  RELOAD orange (empty) -> tap RELOAD; green (reloading) -> wait; slate (loaded) -> find the animal and shoot.
+    /// The aim point uses the velocity between two consecutive detections (always <1 s apart) and the time until the tap lands.
+    func hunt(until end: Date) -> (HuntEnd, Int) {
+        var shots = 0, cycles = 0, seen = 0, reloadTaps = 0
+        var tapDur = 0.4
+        var last: (p: PHPoint, t: Double)? = nil
+        var nonGame = 0
+        var needSince: Date? = nil          // RELOAD has been orange since then (taps not registering?)
+        var lastReloadViaSB = false
+        while Date() < end {
+            guard let f = grab() else { pause(0.1); continue }
+            cycles += 1
+            let a = analyze(f)
+            switch a.scr {
+            case .game: nonGame = 0
+            case .cont: log("hunt: continue prompt (shots \(shots), cycles \(cycles), seen \(seen))"); return (.cont, shots)
+            case .results, .panel, .daily: log("hunt: popup \(a.scr.rawValue) (shots \(shots))"); return (.popup, shots)
+            default:
+                nonGame += 1; last = nil
+                if nonGame > 60 { log("hunt: lost the game screen (\(a.scr.rawValue))"); return (.lost, shots) }
+                pause(0.25); continue
+            }
+            switch a.reload {
+            case .need:
+                // Empty gun: tap RELOAD. If it stays orange for 2 s after SpringBoard taps, those taps do not register: switch to app taps.
+                let now = Date()
+                if let ns = needSince {
+                    if now.timeIntervalSince(ns) > 2.0 && lastReloadViaSB && !sbBroken {
+                        sbBroken = true; log("RELOAD still orange 2 s after SpringBoard taps: using app taps from now on")
+                        needSince = now
+                    }
+                } else { needSince = now }
+                lastReloadViaSB = tapMethod() == "sb"
+                tapDur = 0.7 * tapDur + 0.3 * min(2.0, tapFast(findReload(a))); reloadTaps += 1
+                last = nil
+                pause(0.15); continue
+            case .reloading:
+                needSince = nil; last = nil; pause(0.12); continue
+            default:
+                needSince = nil
+            }
+            guard let b = detectBird(f) else { last = nil; continue }
+            seen += 1
+            let now = ProcessInfo.processInfo.systemUptime
+            guard let l = last, f.t - l.t > 0.08, f.t - l.t < 1.2 else {
+                last = (b.p, f.t); continue          // need a second sighting to know which way it is moving
+            }
+            let latency = (now - f.t) + 0.6 * tapDur
+            let target = aimPoint(cur: b.p, curT: f.t, prev: l, latency: latency)
+            last = (b.p, f.t)
+            tapDur = 0.7 * tapDur + 0.3 * min(2.0, tapFast(target)); shots += 1
+            if shots <= 3 || shots % 5 == 0 { log("shot \(shots) at \(Int(target.x)),\(Int(target.y)) (seen \(b.p.x.rounded()),\(b.p.y.rounded()) mass \(b.mass) latency \(String(format: "%.2f", latency)))") }
+            // The starting gun holds 1 shell: reload right away (does nothing if it is somehow still loaded).
+            lastReloadViaSB = tapMethod() == "sb"
+            tapFast(findReload(a)); reloadTaps += 1
+            last = nil
+        }
+        log("hunt done: cycles \(cycles) seen \(seen) shots \(shots) reload taps \(reloadTaps) tap \(String(format: "%.2f", tapDur))s (sb \(sbN) app \(appN))")
+        return (.timeout, shots)
+    }
+
+    /// Leave a run that is still going: PAUSE, then QUIT TO TITLE. On the pause menu RESUME is the top orange button and QUIT TO TITLE
+    /// the lowest one, so with two or more wide orange buttons showing, tap the lowest. Never taps a lone button (it could be RESUME).
+    func quitRun() {
+        tapAt(PAUSE_PT, "PAUSE", found: false)
+        pause(1.2)
+        for k in 0..<4 {
+            if let (_, a) = look(), a.scr != .title {
+                let wide = a.orange.filter { isWideBtn($0) }
+                if wide.count >= 2, let q = findLowestWideOrange(a) { tapAt(q, "QUIT TO TITLE", found: true); return }
+                if k == 1 { if tapButtonAt("label CONTAINS[c] 'QUIT'", PHPoint(x: -1, y: -1), timeout: 2) { return } }
+            }
+            pause(0.8)
+        }
+        log("pause menu: no QUIT button found")
     }
 
     /// True when the element is fully inside the visible Home Screen grid (not in the status bar or the dock).
@@ -414,7 +646,7 @@ final class ReviewRecordingUITests: XCTestCase {
 
     /// Like tapButton but the fallback is an absolute point (points, 402x874 screen).
     @discardableResult
-    func tapButtonAt(_ pred: String, _ pt: CGPoint, timeout: Double = 4) -> Bool {
+    func tapButtonAt(_ pred: String, _ pt: PHPoint, timeout: Double = 4) -> Bool {
         let b = btn(pred)
         if b.waitForExistence(timeout: timeout) {
             let f = b.frame
@@ -422,7 +654,8 @@ final class ReviewRecordingUITests: XCTestCase {
                 tapPt(f.midX, f.midY); log("tap [\(pred)] at \(Int(f.midX)),\(Int(f.midY))"); return true
             }
         }
-        tapPt(pt.x, pt.y); log("tap [\(pred)] fallback \(Int(pt.x)),\(Int(pt.y))")
+        if pt.x >= 0 { tapPt(CGFloat(pt.x), CGFloat(pt.y)); log("tap [\(pred)] fallback \(Int(pt.x)),\(Int(pt.y))") }
+        else { log("missing [\(pred)]") }
         return false
     }
 
@@ -467,93 +700,113 @@ final class ReviewRecordingUITests: XCTestCase {
         pause(3.5)   // run.sh starts recordVideo right now; ~1 s recorder start-up, then ~2 s of Home Screen before the tap
 
         // 1. Open Pixel Hunt by tapping its icon: Home Screen, else search, else App Library. Never app.launch().
+        launchT = Date()
         var tapped = onHome && tapIfOnScreen(icon, "Pixel Hunt Home Screen icon")
         if tapped && !app.wait(for: .runningForeground, timeout: 12) { log("app not in foreground after Home Screen icon tap"); tapped = false }
         if !tapped { tapped = openViaSearch(sb); if tapped && !app.wait(for: .runningForeground, timeout: 12) { tapped = false } }
         if !tapped { tapped = openViaAppLibrary(sb); if tapped && !app.wait(for: .runningForeground, timeout: 12) { tapped = false } }
         if !tapped { XCTFail("Could not open Pixel Hunt by tapping its icon (Home Screen, search, App Library)"); return }
-        log("app in foreground")
+        log("app in foreground (budget clock starts: \(String(format: "%.1f", el()))s)")
 
-        // 2. Wait for the daily reward (or the title), then plain CLAIM (not CLAIM 2X). Verified by screenshot.
-        var sc = waitFor([.daily, .title], timeout: 45)
-        if sc == .daily {
-            tapClaim()
-            pause(1.5)
-            // The claim can be slow to show (build 9: ~26 s, with a GPU-process restart that blanked the screen).
-            // Wait for the title, and tap CLAIM again ONLY while the daily popup is still showing. Never tap blindly:
-            // on the title screen the CLAIM position is on the PLAY button.
-            sc = waitFor([.title, .game], timeout: 30)
-            for _ in 0..<2 where sc != .title && sc != .game {
-                if currentScreen() == .daily {
-                    tapClaim(); log("tap CLAIM again")
-                } else {
-                    log("screen is \(currentScreen().rawValue) after CLAIM; waiting")
-                }
-                sc = waitFor([.title, .game], timeout: 20)
+        // 2. Daily reward (plain CLAIM, not CLAIM 2X) if it shows. The simulator can take 15-40 s to draw the first frame.
+        var a = waitFor([.daily, .title, .game], timeout: 75, tag: "launch")
+        if a?.scr == .daily {
+            var tries = 0
+            while tries < 4, let cur = look()?.a, cur.scr == .daily {
+                let p = findClaim(cur)
+                tapAt(p ?? CLAIM_PT, "CLAIM [try \(tries + 1)]", found: p != nil)
+                tries += 1
+                a = waitFor([.title, .game], timeout: 14, tag: "after CLAIM")
+                if a?.scr == .title || a?.scr == .game { break }
             }
         }
-        pause(1.5)
+        log("after daily: \(currentScreen().rawValue) at \(String(format: "%.0f", el()))s")
+        pause(1.0)
 
-        // 3. HOW TO PLAY for a few seconds, then close it with its X (found in the screenshot).
-        if currentScreen() == .title {
-            tapPt(HOWTO_PT.x, HOWTO_PT.y); log("tap HOW TO PLAY")
-            if waitFor([.howto], timeout: 8) == .howto {
-                pause(4.5)
-                tapX(XHOW_PT, "how to play")
-                waitFor([.title], timeout: 8)
+        // 3. HOW TO PLAY for a few seconds, then close it with its X. Skipped when the launch already used up the budget.
+        if el() < 85, currentScreen() == .title {
+            let opened = tapUntil("HOW TO PLAY", want: { isPopup($0) }, tries: 2, wait: 5) { a in
+                if let a = a, let p = findHowTo(a) { return (p, true) }
+                return (self.HOWTO_PT, false)
+            }
+            if opened {
+                pause(3.5)
+                goToTitle(maxSeconds: 14, tag: "how to play")
             }
         }
-        pause(1)
+        pause(0.8)
 
-        // 4. PLAY (Auto Reload skipped; the run reloads by hand). Only if the title screen is showing.
-        for attempt in 0..<3 {
-            let s = currentScreen()
-            if s == .game { break }
-            if s == .howto { tapX(XHOW_PT, "how to play still open"); waitFor([.title], timeout: 6); continue }
-            if s == .title { tapPt(PLAY_PT.x, PLAY_PT.y); log("tap PLAY") }
-            if waitFor([.game], timeout: 8) == .game { break }
-            log("PLAY attempt \(attempt) did not reach gameplay")
+        // 4. PLAY (Auto Reload skipped; the run reloads by hand).
+        var inGame = currentScreen() == .game
+        if !inGame {
+            if currentScreen() != .title { goToTitle(maxSeconds: 12, tag: "before PLAY") }
+            inGame = tapUntil("PLAY", want: { $0 == .game }, tries: 3, wait: 8) { a in
+                if let a = a, let p = findPlay(a) { return (p, true) }
+                return (self.PLAY_PT, false)
+            }
         }
-        pause(1.5)
+        let gameStart = Date()
+        log("gameplay begins at \(String(format: "%.0f", el()))s (in game: \(inGame))")
+        pause(1.0)
 
-        // 5. Play: hunt until the run ends (the "OUT OF LUCK" prompt), at most 60 s.
-        let (shots, endedHunt) = hunt(seconds: 60)
-        var ended = endedHunt
-        log("total shots \(shots) ended \(ended)")
+        // 5. Play until the run ends or the budget says stop: ~100 s after launch (at least 15 s of play when in game).
+        var huntEnd = HuntEnd.lost
+        var shots = 0
+        if inGame {
+            let stopAt = max(launchT.addingTimeInterval(100), gameStart.addingTimeInterval(15))
+            (huntEnd, shots) = hunt(until: stopAt)
+        }
+        log("hunt ended: \(huntEnd.rawValue), shots \(shots), at \(String(format: "%.0f", el()))s")
 
-        // 6. Stop shooting so animals get away and the run ends; decline the continue right away (by coordinate).
-        let deadline = Date().addingTimeInterval(45)
-        while !ended && Date() < deadline {
-            if currentScreen() == .cont { ended = true } else { pause(0.3) }
+        // 6. Make sure the run is over: continue prompt -> NO THANKS; still playing -> pause menu > QUIT TO TITLE.
+        for _ in 0..<3 {
+            guard let cur = look()?.a else { pause(0.5); continue }
+            if cur.scr == .cont {
+                let p = findNoThanks(cur)
+                tapAt(p ?? NOTHANKS_PT, "NO THANKS", found: p != nil)
+                break
+            } else if cur.scr == .game {
+                quitRun(); pause(1.5)
+            } else { break }
         }
-        log("run ended: \(ended)")
-        if currentScreen() == .cont {
-            tapPt(NOTHANKS_PT.x, NOTHANKS_PT.y); log("tap NO THANKS")
+        let rs = waitFor([.results, .title, .cont], timeout: 10, tag: "after run")
+        if rs?.scr == .cont {
+            let p = findNoThanks(rs!)
+            tapAt(p ?? NOTHANKS_PT, "NO THANKS (late)", found: p != nil)
+            _ = waitFor([.results, .title], timeout: 10, tag: "after NO THANKS")
         }
-        let rs = waitFor([.results], timeout: 10)
-        // results (GAME OVER) for about 5 s
-        pause(rs == .results ? 5 : 2)
+        let late = el() > 135
+        if currentScreen() == .results { pause(late ? 2.5 : 5) }   // results (GAME OVER) for a few seconds
 
         // 7. Close the results, then UPGRADES and Credits from the title screen.
-        if currentScreen() == .results {
-            tapX(XCLOSE_PT, "results")
-            waitFor([.title], timeout: 8)
-            if currentScreen() == .results { tapX(XCLOSE_PT, "results again"); waitFor([.title], timeout: 8) }
-        }
-        pause(1)
+        goToTitle(maxSeconds: 16, tag: "results")
+        pause(0.8)
         if currentScreen() == .title {
-            tapPt(UPGRADES_PT.x, UPGRADES_PT.y); log("tap UPGRADES")
-            pause(4)
-            tapX(XCLOSE_PT, "upgrades")
-            waitFor([.title], timeout: 6)
-            pause(1.5)
-            tapPt(CREDITS_PT.x, CREDITS_PT.y); log("tap Credits")
-            pause(4)
-            tapX(XCLOSE_PT, "credits")
-            pause(2)
+            let shown = tapUntil("UPGRADES", want: { isPopup($0) }, tries: 2, wait: 5) { a in
+                if let a = a, let p = findUpgrades(a) { return (p, true) }
+                return (self.UPGRADES_PT, false)
+            }
+            if shown { pause(late ? 2.5 : 3.5); goToTitle(maxSeconds: 14, tag: "upgrades") }
+            pause(0.8)
         } else {
-            log("not on the title screen (\(currentScreen().rawValue)); skipping UPGRADES and Credits")
+            log("not on the title screen (\(currentScreen().rawValue)); skipping UPGRADES")
         }
-        log("done")
+        if currentScreen() == .title {
+            var attempt = 0
+            let shown = tapUntil("Credits", want: { isPopup($0) }, tries: 3, wait: 4) { a in
+                attempt += 1
+                if attempt == 2 {   // accessibility fallback for the footer link
+                    let l = self.app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Credits'")).firstMatch
+                    if l.waitForExistence(timeout: 1.5), self.onScreen(l) { return (PHPoint(x: Double(l.frame.midX), y: Double(l.frame.midY)), true) }
+                }
+                if let a = a, let p = findCredits(a) { return (PHPoint(x: p.x, y: p.y + (attempt == 3 ? -8 : 0)), true) }
+                return (self.CREDITS_PT, false)
+            }
+            if shown { pause(late ? 2.5 : 3.5); goToTitle(maxSeconds: 14, tag: "credits") }
+            pause(1.5)
+        } else {
+            log("not on the title screen (\(currentScreen().rawValue)); skipping Credits")
+        }
+        log("done at \(String(format: "%.0f", el()))s after launch")
     }
 }

@@ -91,9 +91,8 @@ LOGP=$!
 # GitHub-hosted Macs: recordVideo can take minutes to start, so start it BEFORE the test and wait for "Recording started".
 # The clip is trimmed afterwards to begin at "PHREC ready" (offset written to $OUT/offset.txt).
 now() { python3 -c 'import time; print("%.3f" % time.time())'; }
-READY_T="$(now)"
-echo "$REC_T0 $READY_T" > "$OUT/offset.txt"
-say "ready at $READY_T; offset into video: $(python3 -c "print(round($READY_T-$REC_T0,2))")"
+xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/raw.mp4" > "$OUT/record.log" 2>&1 &
+REC=$!
 j=0
 while [ $j -lt 600 ]; do
   if grep -q "Recording started" "$OUT/record.log" 2>/dev/null; then break; fi
@@ -116,8 +115,9 @@ while [ $i -lt 900 ]; do
   sleep 0.5; i=$((i + 1))
 done
 if [ -f /tmp/phrec_ready ] || grep -qE "PHREC [0-9.]+s ready" "$OUT/test.log" "$OUT/sim-full.log" 2>/dev/null; then say "test is ready after $((i / 2))s; start recording"; else say "!! no PHREC ready (test pid alive: $(kill -0 "$TP" 2>/dev/null && echo yes || echo no)); recording anyway"; fi
-xcrun simctl io "$UDID" recordVideo --codec=h264 --force "$OUT/raw.mp4" > "$OUT/record.log" 2>&1 &
-REC=$!
+READY_T="$(now)"
+echo "$REC_T0 $READY_T" > "$OUT/offset.txt"
+say "ready at $READY_T; offset into video: $(python3 -c "print(round($READY_T-$REC_T0,2))")"
 wait "$TP"
 TRC=$?
 say "test exit $TRC"

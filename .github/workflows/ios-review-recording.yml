@@ -4,8 +4,6 @@
 name: iOS simulator review recording
 on:
   workflow_dispatch:
-  push:
-    branches: [review-recording-gha]
 jobs:
   record:
     runs-on: macos-26

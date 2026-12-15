@@ -29,18 +29,18 @@
     requestAnimationFrame(frame);
     botOn = true;
     const t0 = Date.now();
-    while (Date.now() - t0 < 50000 && !vis('ov-over')) await sleep(250);
+    while (Date.now() - t0 < 32000 && !vis('ov-over')) await sleep(250);
     botOn = false;
     if (!vis('ov-over')) { click('btn-pause'); await sleep(1500); click('btn-quit'); await sleep(1500); }
     await waitUntil(() => vis('ov-over'), 10000);
     log('results');
     await sleep(4500);
     click('btn-go-shop'); await sleep(3500);
-    const tabs = Array.from(document.querySelectorAll('#shop-tabs button')).slice(0, 4);
-    for (const b of tabs) { b.click(); log('shop tab ' + (b.textContent || '').trim()); await sleep(2800); }
+    const tabs = Array.from(document.querySelectorAll('#shop-tabs button')).slice(0, 3);
+    for (const b of tabs) { b.click(); log('shop tab ' + (b.textContent || '').trim()); await sleep(2300); }
     click('btn-next'); await sleep(2000);
     if (vis('ov-over')) { click('btn-menu'); await sleep(2500); }
-    click('btn-about'); await sleep(4000); click('btn-about-close'); await sleep(2500);
+    click("btn-about"); await sleep(3000); click('btn-about-close'); await sleep(2500);
     log('done');
   }
   main().catch(e => log('error ' + e));

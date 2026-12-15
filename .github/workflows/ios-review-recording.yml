@@ -1,0 +1,52 @@
+# App Review screen recording for Pixel Hunt iOS (simulator only, no signing, no secrets).
+# Same steps as the Codemagic ios-sim-recording workflow, run on a GitHub-hosted Mac so the video can be fetched with gh.
+# Runs only on this branch (review-recording-gha) or by hand. Does not touch the App Store release workflow.
+name: iOS simulator review recording
+on:
+  workflow_dispatch:
+  push:
+    branches: [review-recording-gha]
+jobs:
+  record:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Select newest Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          X="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | tail -n 1)"
+          [ -n "$X" ] && sudo xcode-select -s "$X/Contents/Developer"
+          xcodebuild -version
+          xcrun simctl list runtimes
+      - name: Install npm dependencies
+        run: npm ci
+      - name: Build iOS web bundle (no ads / no IAP) and cap sync ios
+        run: bash tools/ios-sync.sh
+      - name: Add XCUITest target (CI checkout only)
+        run: |
+          gem list -i xcodeproj >/dev/null || gem install xcodeproj --user-install
+          export PATH="$(ruby -e 'print Gem.user_dir')/bin:$PATH"
+          ruby tools/review-recording/add_uitest_target.rb
+      - name: Build for simulator, record video while the UI test plays
+        run: |
+          mkdir -p review-out
+          set +e
+          bash tools/review-recording/run.sh
+          RUNRC=$?
+          tail -n 250 review-out/run.log || true
+          [ -f review-out/raw.mp4 ] && cp review-out/raw.mp4 review-out/pixelhunt-review.mp4
+          exit $RUNRC
+      - name: Upload recording
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixelhunt-review
+          path: |
+            review-out/pixelhunt-review.mp4
+            review-out/*.log
+            review-out/*.txt
+          retention-days: 14

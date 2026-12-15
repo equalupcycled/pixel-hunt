@@ -88,6 +88,20 @@ xcrun simctl spawn "$UDID" log stream --style compact --level debug \
 LOGP=$!
 # Start the UI test first. It pre-warms the app (launch + terminate, unrecorded), hides the runner icon and settles on
 # the Home Screen page with Pixel Hunt, then prints "PHREC ready" and waits ~3.5 s (recording starts meanwhile); only then does recording start, so the video opens on the Home Screen with no dead air.
+# GitHub-hosted Macs: recordVideo can take minutes to start, so start it BEFORE the test and wait for "Recording started".
+# The clip is trimmed afterwards to begin at "PHREC ready" (offset written to $OUT/offset.txt).
+now() { python3 -c 'import time; print("%.3f" % time.time())'; }
+READY_T="$(now)"
+echo "$REC_T0 $READY_T" > "$OUT/offset.txt"
+say "ready at $READY_T; offset into video: $(python3 -c "print(round($READY_T-$REC_T0,2))")"
+j=0
+while [ $j -lt 600 ]; do
+  if grep -q "Recording started" "$OUT/record.log" 2>/dev/null; then break; fi
+  sleep 0.5; j=$((j + 1))
+done
+REC_T0="$(now)"
+say "recorder started after $((j / 2))s (t0=$REC_T0)"
+sleep 2
 xcodebuild test-without-building \
   -project ios/App/App.xcodeproj -scheme AppReviewRecording -configuration Debug \
   -sdk iphonesimulator -destination "id=$UDID" -derivedDataPath "$ROOT/dd" \

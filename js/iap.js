@@ -15,7 +15,7 @@
 'use strict';
 window.IAP_PRODUCTS = [
   { id: 'starter_bundle', type: 'non', price: '$4.99', title: 'Starter Bundle', mult: 4, floor: 20000, desc: 'Remove Ads + a cash pouch. One time only.' },
-  { id: 'remove_ads', type: 'non', price: '$2.99', title: 'Remove Ads', desc: 'No ads between runs. Every ad bonus is free.' },
+  { id: 'remove_ads', type: 'non', price: '$2.99', title: 'Remove Ads', desc: 'No ads between runs. Every ad bonus is free.', iosId: 'com.cachebrands.pixelhunt.remove_ads' },
   { id: 'auto_reload_forever', type: 'non', price: '$3.99', title: 'Auto Reload Forever', desc: 'Your gun reloads itself. Every mode, forever.' },
   { id: 'cash_small', type: 'cons', price: '$0.99', title: 'Cash Pouch', mult: 1, floor: 5000, desc: 'About one upgrade.' },
   { id: 'cash_medium', type: 'cons', price: '$4.99', title: 'Cash Sack', mult: 6, floor: 30000, desc: '+20% bonus value.', tag: 'POPULAR' },
@@ -30,6 +30,16 @@ window.IAP = (() => {
   const NP = native && ((cap.Plugins && cap.Plugins.NativePurchases) || (cap.registerPlugin && cap.registerPlugin('NativePurchases')));
   const storeBuild = document.documentElement.getAttribute('data-store') === '1';
   const P = Object.fromEntries(window.IAP_PRODUCTS.map(p => [p.id, p]));
+  // Store product IDs. Internal IDs stay the same everywhere (IAP.buy('remove_ads'), IAP.price('remove_ads'), Meta grants).
+  // Only Remove Ads differs on the App Store: 'remove_ads' was already taken by another app, so iOS uses
+  // 'com.cachebrands.pixelhunt.remove_ads'. Android / Google Play keeps 'remove_ads'.
+  const storeId = id => { const p = P[id]; return (iosBuild && p && p.iosId) ? p.iosId : id; };
+  const internalId = sid => {
+    if (sid == null) return sid;
+    if (P[sid]) return sid;
+    const hit = window.IAP_PRODUCTS.find(p => p.iosId && p.iosId === sid);
+    return hit ? hit.id : sid;
+  };
   const INAPP = 'inapp';
   const storeName = iosBuild ? 'App Store' : 'Google Play';
   const storeNameUpper = iosBuild ? 'APP STORE' : 'GOOGLE PLAY';
@@ -81,8 +91,8 @@ window.IAP = (() => {
   }
   async function loadPrices() {
     try {
-      const r = await NP.getProducts({ productIdentifiers: Object.keys(P), productType: INAPP });
-      (r && r.products || []).forEach(p => { if (p && p.identifier && p.priceString) prices[p.identifier] = p.priceString; });
+      const r = await NP.getProducts({ productIdentifiers: Object.keys(P).map(storeId), productType: INAPP });
+      (r && r.products || []).forEach(p => { const id = p && internalId(p.identifier); if (id && P[id] && p.priceString) prices[id] = p.priceString; });
       if (prices.remove_ads && window.ADFREE_CONFIG) window.ADFREE_CONFIG.priceLabel = prices.remove_ads;
     } catch (e) { console.warn('IAP prices', e); }
     emit();
@@ -123,9 +133,10 @@ window.IAP = (() => {
 
   // Grant (idempotent) then finish with Google Play / App Store. o.cash: amount shown when the player tapped.
   async function handleTx(tx, o) {
-    if (!tx || !tx.productIdentifier || !P[tx.productIdentifier]) return null;
+    const id = tx && internalId(tx.productIdentifier);
+    if (!tx || !id || !P[id]) return null;
     if (iosBuild && (tx.revocationDate || tx.verificationError)) return null;
-    const id = tx.productIdentifier, def = P[id], st = String(tx.purchaseState == null ? '1' : tx.purchaseState);
+    const def = P[id], st = String(tx.purchaseState == null ? '1' : tx.purchaseState);
     if (st === '2') { if (o.interactive) toast('PURCHASE PENDING', 'You get it as soon as ' + storeProvider + ' confirms payment.'); return null; }
     if (st !== '1') return null;
     const token = tx.purchaseToken || tx.transactionId || '';
@@ -194,7 +205,7 @@ window.IAP = (() => {
         return false;
       }
       const tx = mode() === 'mock' ? await mockPurchase(id)
-        : await NP.purchaseProduct({ productIdentifier: id, productType: INAPP, isConsumable: def.type === 'cons', autoAcknowledgePurchases: false });
+        : await NP.purchaseProduct({ productIdentifier: storeId(id), productType: INAPP, isConsumable: def.type === 'cons', autoAcknowledgePurchases: false });
       const r = await handleTx(tx, { cash, interactive: true });
       return !!(r && r.granted);
     } catch (e) {
@@ -215,7 +226,7 @@ window.IAP = (() => {
       const names = [];
       for (const tx of list) {
         await handleTx(tx, { quiet: true });
-        const d = P[tx.productIdentifier];
+        const d = P[internalId(tx.productIdentifier)];
         if (d && d.type === 'non' && String(tx.purchaseState == null ? '1' : tx.purchaseState) === '1' && names.indexOf(d.title) < 0) names.push(d.title);
       }
       if (names.length) toast('PURCHASES RESTORED', names.join(' + '), 0);

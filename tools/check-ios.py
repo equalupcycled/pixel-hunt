@@ -76,6 +76,12 @@ ads_txt = ads_bundled.read_text() if ads_bundled.exists() else ''
 check('bundled ads.js contains Cache Brands iOS AdMob IDs',
       IOS_APP_ID in ads_txt and IOS_INTER in ads_txt and IOS_REWARD in ads_txt)
 
+iap_bundled = APP / 'public' / 'js' / 'iap.js'
+iap_txt = iap_bundled.read_text() if iap_bundled.exists() else ''
+check('bundled iap.js maps Remove Ads to App Store ID com.cachebrands.pixelhunt.remove_ads on iOS',
+      "iosId: 'com.cachebrands.pixelhunt.remove_ads'" in iap_txt and 'productIdentifier: storeId(id)' in iap_txt
+      and 'Object.keys(P).map(storeId)' in iap_txt and 'internalId(tx.productIdentifier)' in iap_txt)
+
 bad = []
 for f in IOS.rglob('*'):
     if f.is_file() and f.stat().st_size < 3_000_000 and f.suffix.lower() not in ('.png', '.jpg', '.webp', '.mp3', '.ogg', '.wav'):

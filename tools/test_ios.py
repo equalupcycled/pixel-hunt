@@ -45,7 +45,7 @@ def make_fake_cap(platform):
     configure: async opts => {{ log('NP.configure', opts); }},
     isBillingSupported: async () => ({{ isBillingSupported: true }}),
     addListener: () => ({{ remove: noop }}),
-    getProducts: async opts => ({{ products: (opts.productIdentifiers || []).map(id => ({{ identifier: id, priceString: id === 'auto_reload_forever' ? '$3.99' : '$2.99' }})) }}),
+    getProducts: async opts => {{ log('NP.getProducts', opts); return {{ products: (opts.productIdentifiers || []).map(id => ({{ identifier: id, priceString: id === 'auto_reload_forever' ? '$3.99' : ((id === 'remove_ads' || id === 'com.cachebrands.pixelhunt.remove_ads') ? '$2.49' : '$2.99') }})) }}; }},
     getPurchases: async opts => {{ log('NP.getPurchases', opts); return {{ purchases: window.__entitlements.slice() }}; }},
     getUnfinishedTransactions: async () => {{ log('NP.getUnfinishedTransactions'); return {{ transactions: [] }}; }},
     restorePurchases: async () => {{ log('NP.restorePurchases'); }},
@@ -109,6 +109,16 @@ with sync_playwright() as p:
     att_idx = calls.index('AdMob.requestTrackingAuthorization') if 'AdMob.requestTrackingAuthorization' in calls else -1
     init_idx = calls.index('AdMob.initialize') if 'AdMob.initialize' in calls else -1
     check('iOS native: ATT requested before AdMob.initialize', att_idx >= 0 and init_idx > att_idx, {'att': att_idx, 'init': init_idx})
+    IOS_REMOVE_ADS = 'com.cachebrands.pixelhunt.remove_ads'
+    OTHER_IDS = ['starter_bundle', 'auto_reload_forever', 'cash_small', 'cash_medium', 'cash_large']
+    gp = ev("window.__calls.filter(x => x[0] === 'NP.getProducts').map(x => x[1])")
+    gp_ids = (gp[0] or {}).get('productIdentifiers', []) if gp else []
+    check('iOS getProducts queries com.cachebrands.pixelhunt.remove_ads (not remove_ads); other 5 IDs unchanged',
+          IOS_REMOVE_ADS in gp_ids and 'remove_ads' not in gp_ids and all(i in gp_ids for i in OTHER_IDS) and len(gp_ids) == 6,
+          gp_ids)
+    check('iOS price for internal remove_ads comes from the App Store product',
+          ev("IAP.price('remove_ads')") == '$2.49', ev("IAP.price('remove_ads')"))
+
     check('iOS native: preloaded inter + reward use iOS unit IDs',
           ['inter', IOS_INTER] in ad_ids and ['reward', IOS_REWARD] in ad_ids, ad_ids)
 
@@ -135,14 +145,33 @@ with sync_playwright() as p:
 
     # Non-consumable purchase on iOS: grants remove_ads, calls finishTransaction
     ok_non = ev("IAP.buy('remove_ads')")
+    buy_ids = ev("window.__calls.filter(x => x[0] === 'NP.purchaseProduct').map(x => x[1] && x[1].productIdentifier)")
     check('iOS non-consumable (remove_ads): granted adFree and finished via finishTransaction',
           ok_non is True and ev("PH.isAdFree()") is True)
+    check('iOS IAP.buy(remove_ads) purchases com.cachebrands.pixelhunt.remove_ads; cash_small keeps its ID',
+          buy_ids == ['cash_small', IOS_REMOVE_ADS], buy_ids)
 
     # Restore restores remove_ads cleanly
     ev("window.__toasts.splice(0)")
     ok_rest = ev("IAP.restore()")
     rest_toasts2 = ev("window.__toasts.splice(0)")
-    check('iOS restore finds owned non-consumable', ok_rest is True and any(t[0] == 'PURCHASES RESTORED' for t in rest_toasts2), rest_toasts2)
+    check('iOS restore maps com.cachebrands.pixelhunt.remove_ads back to Remove Ads',
+          ok_rest is True and any(t[0] == 'PURCHASES RESTORED' and 'Remove Ads' in t[1] for t in rest_toasts2), rest_toasts2)
+    # Fresh launch that already owns the App Store Remove Ads product (reinstall / other device): recover() must grant it.
+    c_own = b.new_context(viewport={'width': 430, 'height': 932}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    c_own.add_init_script(make_fake_cap('ios'))
+    c_own.add_init_script("window.__entitlements = [{ productIdentifier: 'com.cachebrands.pixelhunt.remove_ads', transactionId: '777' }];")
+    pg_own = c_own.new_page(); errs_own = []
+    pg_own.on('pageerror', lambda e: errs_own.append(str(e)))
+    pg_own.goto(URL, wait_until='networkidle')
+    pg_own.evaluate("localStorage.clear()")
+    pg_own.evaluate("window.__entitlements = [{ productIdentifier: 'com.cachebrands.pixelhunt.remove_ads', transactionId: '777' }]")
+    pg_own.reload(wait_until='networkidle'); pg_own.wait_for_timeout(900)
+    pg_own.evaluate("window.__entitlements = [{ productIdentifier: 'com.cachebrands.pixelhunt.remove_ads', transactionId: '777' }]; IAP.init()")
+    pg_own.wait_for_timeout(500)
+    check('iOS launch recover grants Remove Ads from owned com.cachebrands.pixelhunt.remove_ads entitlement',
+          pg_own.evaluate("PH.isAdFree()") is True and not errs_own,
+          {'adFree': pg_own.evaluate("PH.isAdFree()"), 'errs': errs_own})
     check('iOS native: no page errors', not errs, errs)
 
     # 2. Desktop browser preview of iOS www/ bundle (no Capacitor plugins)
@@ -168,6 +197,16 @@ with sync_playwright() as p:
         acalls = pg2.evaluate("window.__calls.map(x => x[0])")
         check('Android consumable still calls consumePurchase (not finishTransaction)',
               'NP.consumePurchase' in acalls and 'NP.finishTransaction' not in acalls, acalls)
+        agp = pg2.evaluate("window.__calls.filter(x => x[0] === 'NP.getProducts').map(x => x[1])")
+        agp_ids = (agp[0] or {}).get('productIdentifiers', []) if agp else []
+        check('Android getProducts still queries remove_ads (never the iOS ID)',
+              'remove_ads' in agp_ids and 'com.cachebrands.pixelhunt.remove_ads' not in agp_ids and len(agp_ids) == 6, agp_ids)
+        check('Android price for remove_ads comes from the Play product', pg2.evaluate("IAP.price('remove_ads')") == '$2.49', pg2.evaluate("IAP.price('remove_ads')"))
+        aok = pg2.evaluate("IAP.buy('remove_ads')")
+        abuy = pg2.evaluate("window.__calls.filter(x => x[0] === 'NP.purchaseProduct').map(x => x[1] && x[1].productIdentifier)")
+        check('Android IAP.buy(remove_ads) still purchases remove_ads and grants adFree',
+              aok is True and abuy == ['cash_small', 'remove_ads'] and pg2.evaluate("PH.isAdFree()") is True,
+              {'ok': aok, 'buys': abuy})
 
     b.close()
 print('RESULT', 'ALL PASS' if not fails else f'{len(fails)} FAILED')

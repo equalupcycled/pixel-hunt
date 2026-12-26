@@ -18,7 +18,10 @@
       "appIdAndroid": "ca-app-pub-8973868878563106~9562337152",
       "interstitialAndroid": "ca-app-pub-8973868878563106/6932304389",
       "rewardedAndroid": "ca-app-pub-8973868878563106/3985355650",
-      "note": "The plugin reads the app ID from AndroidManifest meta-data (@string/admob_app_id); unit IDs are used from js/ads.js. Test ads only in the debug APK (data-ads-test)."
+      "appIdIos": "ca-app-pub-8973868878563106~1594207015",
+      "interstitialIos": "ca-app-pub-8973868878563106/9131429029",
+      "rewardedIos": "ca-app-pub-8973868878563106/6387368692",
+      "note": "Android reads the app ID from AndroidManifest meta-data (@string/admob_app_id) and iOS from Info.plist (GADApplicationIdentifier); unit IDs are used from js/ads.js. Test ads only in the debug APK (data-ads-test)."
     }
   },
   "ios": {
@@ -28,8 +31,10 @@
     "scrollEnabled": false,
     "limitsNavigationsToAppBoundDomains": false,
     "includePlugins": [
-      "@capacitor/app"
+      "@capacitor/app",
+      "@capacitor-community/admob",
+      "@capgo/native-purchases"
     ],
-    "note": "iOS 1.2.0 ships with NO ads and NO in-app purchases: only @capacitor/app is included, so AdMob and NativePurchases (StoreKit) are never compiled in. No GADApplicationIdentifier, no ATT."
+    "note": "iOS 1.3.0 ships with Cache Brands AdMob ads (ATT + UMP) and StoreKit 2 in-app purchases via @capgo/native-purchases."
   }
 }

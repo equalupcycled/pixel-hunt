@@ -12,9 +12,11 @@ cp "$ROOT/icons/"*.png "$WWW/icons/"
 if ls "$ROOT/img/"*.webp >/dev/null 2>&1; then cp "$ROOT/img/"*.webp "$WWW/img/"; fi
 # Mark the bundled copy as native so the service worker never registers, even if
 # the WebView user-agent check misses Capacitor (it serves https://localhost).
-# IOS=1: iOS app build (no ads, no in-app purchases: sets data-ios="1", never data-store).
-# STORE=1: Android app build (real AdMob + Google Play Billing). ADS_TEST=1: Google test ads (debug test APK).
-python3 - <<'PY' "$WWW/index.html" "${STORE:-0}" "${ADS_TEST:-0}" "${IOS:-0}"
+# IOS=1: iOS store build (sets both data-ios="1" and data-store="1": real AdMob + StoreKit 2 IAP, hides Android "Get the app" link).
+# STORE=1: Android store build (real AdMob + Google Play Billing). ADS_TEST=1: Google test ads (debug test APK).
+STORE_FLAG="${STORE:-0}"
+if [ "${IOS:-0}" = "1" ]; then STORE_FLAG=1; fi
+python3 - <<'PY' "$WWW/index.html" "$STORE_FLAG" "${ADS_TEST:-0}" "${IOS:-0}"
 from pathlib import Path
 import sys
 p = Path(sys.argv[1])
@@ -24,15 +26,9 @@ t = t.replace('<html lang="en">', '<html lang="en" data-native="1"' + (' data-st
               + (' data-ios="1"' if sys.argv[4] == '1' else '') + '>', 1)
 p.write_text(t)
 PY
-# iOS ships with no ads and no purchases: scrub every AdMob ID from the bundled copy of ads.js (it is inert on iOS anyway).
-if [ "${IOS:-0}" = "1" ]; then
-  python3 - <<'PY' "$WWW/js/ads.js"
-import re, sys
-from pathlib import Path
-p = Path(sys.argv[1]); t = p.read_text()
-t = re.sub(r'ca-app-pub-\d+[~/]\d+', '', t)
-t = re.sub(r'pub-\d{10,}', '', t)
-p.write_text(t)
-PY
+# Guard: retired AdMob publisher ID must never ship in any bundle.
+if grep -rn "4049928022565768" "$WWW" >/dev/null 2>&1; then
+  echo "ERROR: retired AdMob pub ID 4049928022565768 found in $WWW" >&2
+  exit 1
 fi
-echo "Prepared $WWW (store build: ${STORE:-0}, test ads: ${ADS_TEST:-0}, ios: ${IOS:-0})"
+echo "Prepared $WWW (store build: $STORE_FLAG, test ads: ${ADS_TEST:-0}, ios: ${IOS:-0})"

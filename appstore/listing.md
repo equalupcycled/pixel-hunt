@@ -59,7 +59,7 @@ MORE TO DO
 PLAY ANYWHERE
 Works offline and is built for one-handed portrait play on iPhone. No account and no sign-in. Your progress is saved on your device.
 
-100% free to play: no ads, no in-app purchases, no tracking.
+Free to play with optional ads and optional one-time in-app purchases (including Remove Ads, Starter Bundle, Auto Reload Forever, and cash packs).
 
 Made by Cache Brands LLC.
 ```
@@ -70,10 +70,12 @@ Made by Cache Brands LLC.
 hunting,8-bit,bird,boss,offline,turret,classic,duck,casual,shoot,sniper,animals,16-bit,bow,reload
 ```
 
-## What's New in this version (first release)
+## What's New in this version (1.3.0)
 
 ```
-Welcome to Pixel Hunt on iPhone! Five maps, 15 bosses, six weapons, turrets and endless Infinity mode. No ads and no in-app purchases.
+• Global Top 10, Top 50, and Top 100 leaderboards for Classic and every Infinity map — compete with players worldwide!
+• Your leaderboard name is saved automatically after the first time (with a Change Name button anytime).
+• Added optional ads and optional in-app purchases (Remove Ads, Starter Bundle, Auto Reload Forever, and cash packs) with Restore Purchases.
 ```
 
 ## App Review information
@@ -83,7 +85,7 @@ Welcome to Pixel Hunt on iPhone! Five maps, 15 bosses, six weapons, turrets and 
 - Notes for the reviewer:
 
 ```
-Pixel Hunt is a free, offline pixel-art arcade shooter. No account, no ads, no in-app purchases and no tracking in the iOS app. Tap targets to shoot, tap RELOAD to reload. All gameplay is local. The only network use is the global leaderboard, which loads the top scores and submits a qualifying score with the display name you choose. The shooting targets are cartoon pixel-art animals and fantasy bosses with no blood.
+Pixel Hunt is a free pixel-art arcade shooter. No account required. Tap targets to shoot, tap RELOAD to reload. Version 1.3.0 adds a shared global Top 10/50/100 leaderboard (Classic and every Infinity map), Google AdMob ads (with App Tracking Transparency prompt), and optional StoreKit 2 in-app purchases (Remove Ads, Starter Bundle, Auto Reload Forever, and three cash packs) plus Restore Purchases in the in-game Store. The shooting targets are cartoon pixel-art animals and fantasy bosses with no blood.
 ```
 
 ## Age rating questionnaire (new 2025 Apple questionnaire; answer conservatively)
@@ -132,7 +134,7 @@ Verified in code on Dec 9, 2026:
 
 - Content rights: **Does not contain, show or access third-party content.**
 - Made for kids: **No** (general audience).
-- Advertising Identifier (IDFA): **No**.
+- Advertising Identifier (IDFA): **Yes** (used by Google AdMob with App Tracking Transparency prompt; SKAdNetworkItems included in Info.plist).
 - App availability: all territories is fine; the app is iPhone-only. Optionally untick "Make this app available on Apple silicon Macs / Apple Vision" if you do not want it offered there (it is a touch game).
 - Game Center / iCloud / Sign in with Apple / push: not used. No special entitlements.
 

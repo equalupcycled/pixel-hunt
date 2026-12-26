@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Static checks for the iOS project (runs on Linux, no Xcode needed). Exit 1 on any failure."""
-import json, plistlib, re, subprocess, sys
+"""Static checks for the iOS 1.3.0 project (runs on Linux, no Xcode needed). Exit 1 on any failure."""
+import json, plistlib, re, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,12 +11,20 @@ def check(name, ok, info=''):
     print(('PASS ' if ok else 'FAIL ') + name + (f'  {info}' if info and not ok else ''))
     if not ok: fails.append(name)
 
+IOS_APP_ID = 'ca-app-pub-8973868878563106~1594207015'
+IOS_INTER  = 'ca-app-pub-8973868878563106/9131429029'
+IOS_REWARD = 'ca-app-pub-8973868878563106/6387368692'
+RETIRED_PUB = '4049928022565768'
+
 # Info.plist
 pl = plistlib.loads((APP / 'Info.plist').read_bytes())
 check('Info.plist parses', isinstance(pl, dict))
 check('ITSAppUsesNonExemptEncryption = false', pl.get('ITSAppUsesNonExemptEncryption') is False)
-for k in ('NSUserTrackingUsageDescription', 'GADApplicationIdentifier', 'SKAdNetworkItems', 'GADIsAdManagerApp'):
-    check(f'Info.plist has no {k}', k not in pl)
+check('GADApplicationIdentifier matches Cache Brands iOS App ID', pl.get('GADApplicationIdentifier') == IOS_APP_ID, pl.get('GADApplicationIdentifier'))
+check('NSUserTrackingUsageDescription present', isinstance(pl.get('NSUserTrackingUsageDescription'), str) and len(pl['NSUserTrackingUsageDescription'].strip()) > 10)
+skads = [d.get('SKAdNetworkIdentifier') for d in (pl.get('SKAdNetworkItems') or []) if isinstance(d, dict)]
+check('SKAdNetworkItems present with Google AdMob IDs', len(skads) >= 40 and 'cstr6suwn9.skadnetwork' in skads, f'count={len(skads)}')
+check('Info.plist has no GADIsAdManagerApp', 'GADIsAdManagerApp' not in pl)
 check('display name Pixel Hunt', pl.get('CFBundleDisplayName') == 'Pixel Hunt')
 check('portrait only', pl.get('UISupportedInterfaceOrientations') == ['UIInterfaceOrientationPortrait'] and 'UISupportedInterfaceOrientations~ipad' not in pl)
 check('version from build settings', pl.get('CFBundleShortVersionString') == '$(MARKETING_VERSION)' and pl.get('CFBundleVersion') == '$(CURRENT_PROJECT_VERSION)')
@@ -24,7 +32,7 @@ check('version from build settings', pl.get('CFBundleShortVersionString') == '$(
 # Xcode project
 pbx = (IOS / 'App' / 'App.xcodeproj' / 'project.pbxproj').read_text()
 check('bundle id com.cachebrands.pixelhunt', set(re.findall(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);', pbx)) == {'com.cachebrands.pixelhunt'})
-check('MARKETING_VERSION 1.2.0 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.2.0'})
+check('MARKETING_VERSION 1.3.0 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.3.0'})
 check('CURRENT_PROJECT_VERSION is a number', all(v.isdigit() for v in re.findall(r'CURRENT_PROJECT_VERSION = ([^;]+);', pbx)) and 'CURRENT_PROJECT_VERSION' in pbx)
 check('iPhone only (TARGETED_DEVICE_FAMILY = 1)', set(re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbx)) == {'1'})
 check('pbxproj braces balance', pbx.count('{') == pbx.count('}') and pbx.count('(') == pbx.count(')'))
@@ -48,23 +56,32 @@ check('app icon set complete, opaque RGB', ok and any(i['idiom'] == 'ios-marketi
 sb = (APP / 'Base.lproj' / 'LaunchScreen.storyboard').read_text()
 check('launch storyboard is valid XML', bool(__import__('xml.dom.minidom', fromlist=['x']).parseString(sb)))
 
-# Plugins / ads / IAP exclusion
+# Plugins: AppPlugin + AdMobPlugin + NativePurchasesPlugin
 cfg = json.loads((APP / 'capacitor.config.json').read_text())
-check('only AppPlugin in packageClassList', cfg.get('packageClassList') == ['AppPlugin'], cfg.get('packageClassList'))
-check('iOS config has no AdMob block', 'AdMob' not in cfg.get('plugins', {}))
+pcl = set(cfg.get('packageClassList') or [])
+expected_plugins = {'AppPlugin', 'AdMobPlugin', 'NativePurchasesPlugin'}
+check('packageClassList registers AppPlugin, AdMobPlugin, NativePurchasesPlugin', expected_plugins.issubset(pcl), sorted(pcl))
 pkg = (IOS / 'App' / 'CapApp-SPM' / 'Package.swift').read_text()
-check('Package.swift has only CapacitorApp plugin', 'CapacitorApp' in pkg and not re.search(r'admob|native-purchases|NativePurchases', pkg, re.I))
+check('Package.swift includes CapacitorApp, AdMob, and NativePurchases',
+      'CapacitorApp' in pkg and 'CapacitorCommunityAdmob' in pkg and 'CapgoNativePurchases' in pkg, pkg)
+
+# Web bundle checks
+idx = APP / 'public' / 'index.html'
+idx_head = idx.read_text()[:400] if idx.exists() else ''
+check('bundled index.html has data-ios="1" and data-store="1" (no data-ads-test)',
+      idx.exists() and 'data-ios="1"' in idx_head and 'data-store="1"' in idx_head and 'data-ads-test' not in idx_head, idx_head)
+
+ads_bundled = APP / 'public' / 'js' / 'ads.js'
+ads_txt = ads_bundled.read_text() if ads_bundled.exists() else ''
+check('bundled ads.js contains Cache Brands iOS AdMob IDs',
+      IOS_APP_ID in ads_txt and IOS_INTER in ads_txt and IOS_REWARD in ads_txt)
+
 bad = []
 for f in IOS.rglob('*'):
     if f.is_file() and f.stat().st_size < 3_000_000 and f.suffix.lower() not in ('.png', '.jpg', '.webp', '.mp3', '.ogg', '.wav'):
-        t = f.read_text(errors='ignore')
-        in_web = 'public' in f.relative_to(IOS).parts
-        # web bundle: no AdMob IDs at all (its js/iap.js only names the plugin and is inert on iOS); native files: no ad/ATT/StoreKit code
-        pat = r'ca-app-pub-|pub-\d{10,}' if in_web else r'ca-app-pub-|pub-\d{10,}|GADApplicationIdentifier|NSUserTrackingUsageDescription|GoogleMobileAds|StoreKit|NativePurchases|AdMob'
-        if re.search(pat, t):
+        if RETIRED_PUB in f.read_text(errors='ignore'):
             bad.append(str(f.relative_to(ROOT)))
-check('no AdMob IDs / ATT / StoreKit references anywhere under ios/', not bad, bad)
-idx = (APP / 'public' / 'index.html')
-check('bundled index.html is the iOS build (data-ios, no data-store/ads-test)', idx.exists() and 'data-ios="1"' in idx.read_text() and 'data-store' not in idx.read_text()[:400] and 'data-ads-test' not in idx.read_text()[:400])
+check('0 retired AdMob pub-4049928022565768 IDs anywhere under ios/', not bad, bad)
+
 print('RESULT', 'ALL PASS' if not fails else f'{len(fails)} FAILED')
 sys.exit(1 if fails else 0)

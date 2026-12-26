@@ -2745,12 +2745,13 @@ function finishRun(opts) {
   Meta.endRun({ score: ranked ? score : 0, round, earned: runCash, ranked, infinity, cleared, skipCleared: !!(opts && opts.finalize), skipStats: !!(opts && opts.skipStats), map: M.id });
   deferredRun = false;
   lastRun = { score, round, map: M.id, mapName: M.name, weapon: wpn.id, isBest: isBest && score > 0, isAll: isAll && score > 0, fromCkpt, infinity, cleared, unlockedMap: unlockedMap && unlockedMap.name, nextMap: allCleared ? null : (nxt && nxt.name), nextMapId: allCleared ? null : (nxt && nxt.id), allCleared, bonusCash: bonusCashEarned, defer: false, runRanked: ranked, runUnlocked: runUnlocked.slice(), maps: runMapsLabel() ? runMapsLabel().split(' + ') : [] };
-  if (ranked && window.Leaderboard && Leaderboard.qualifies(M.id, score, infinity)) openNameEntry();
+  if (ranked && window.Leaderboard) checkRankAndFinish(M.id, score, infinity, null, false);
   else showOver(null);
 }
 function gameOver() { const wasDeferred = deferredRun; deferredRun = false; finishRun({ cleared: false, finalize: wasDeferred }); }
 function victory() { finishRun({ cleared: true }); }
 function finalizeDeferredRun(then) {
+  if (rankFlowActive()) { if (then) afterFinalize = then; return; }
   if (!deferredRun) { if (then) then(); return; }
   deferredRun = false;
   const ranked = !!(lastRun && lastRun.runRanked);
@@ -2765,12 +2766,37 @@ function finalizeDeferredRun(then) {
     lastRun.isBest = ranked && score > 0;
     lastRun.isAll = ranked && score > 0;
   }
-  if (ranked && window.Leaderboard && Leaderboard.qualifies((lastRun && lastRun.map) || M.id, score, false)) {
-    afterFinalize = then || null;
-    openNameEntry();
+  if (ranked && window.Leaderboard) {
+    checkRankAndFinish((lastRun && lastRun.map) || M.id, score, false, then || null, true);
     return;
   }
   if (then) then();
+}
+
+// ---------------- global leaderboard qualification (async) ----------------
+// Checks the shared global Top 100 (falls back to this device when offline). Guarded so quick repeated
+// taps can't run it twice. First qualifying run asks for a name; later runs auto-submit the saved name.
+let rankFlowBusy = false;
+function rankFlowActive() { return rankFlowBusy || !$('ov-name').classList.contains('hidden'); }
+function savedPlayerName() {
+  const n = store.get('playerName', '');
+  return (typeof n === 'string' && n.trim()) ? Leaderboard.cleanName(n) : '';
+}
+function checkRankAndFinish(map, score, inf, then, deferred) {
+  if (rankFlowBusy) { if (then) afterFinalize = then; return; }
+  rankFlowBusy = true;
+  // Show the game-over screen right away so the wait for the global check never looks frozen.
+  if (!deferred && $('ov-over').classList.contains('hidden')) showOver(null);
+  const done = () => { rankFlowBusy = false; };
+  Promise.resolve().then(() => Leaderboard.qualifies(map, score, inf)).then(q => {
+    const ok = q === true || !!(q && q.qualifies);
+    if (!ok) { done(); if (then) then(); return; }
+    const tier = (q && q.tier) || 10;
+    if (then) afterFinalize = then;
+    const saved = savedPlayerName();
+    if (saved) { submitRunScore(saved).then(done, done); }
+    else { openNameEntry(tier); done(); }
+  }).catch(() => { done(); if (then) then(); else if (!deferred) showOver(null); });
 }
 
 function showTitleBehindOver() {
@@ -2806,7 +2832,7 @@ function showOver(rank) {
   $('go-round').textContent = r.round; $('go-hits').textContent = hits;
   $('go-acc').textContent = shots ? Math.min(100, Math.round(hits / shots * 100)) + '%' : '0%';
   const boardName = r.infinity ? (r.mapName.toUpperCase() + ' INFINITY') : 'CLASSIC';
-  $('go-rank').textContent = rank ? `#${rank} ON THE ${boardName} LEADERBOARD!` : '';
+  $('go-rank').textContent = rank ? `#${rank} ON THE ${lastRankSource === 'online' ? 'GLOBAL ' : ''}${boardName} LEADERBOARD!` : '';
   show('go-rank', !!rank);
   earnedShown = Math.max(0, runCash - (cashSettled || 0));
   $('go-earned').textContent = '+$' + fmt(earnedShown);
@@ -2880,12 +2906,22 @@ $('btn-double').addEventListener('click', () => {
 $('btn-go-shop').addEventListener('click', () => { Sfx.click(); finalizeDeferredRun(() => { shopInf = !!(infinity || (lastRun && lastRun.infinity)); show('ov-over', false); openShop('over'); }); });
 
 // ---------------- leaderboard name entry (free text, max 12 chars) ----------------
-let lastEntryTs = 0;
-function openNameEntry() {
+let lastEntryTs = 0, lastRankSource = 'local', lastSubmitRank = null, nameEntryMode = 'score', nameSubmitting = false;
+function openNameEntry(tier, mode) {
+  nameEntryMode = mode === 'rename' ? 'rename' : 'score';
   const inp = $('name-input');
   inp.value = store.get('playerName', '');
-  $('name-score').textContent = fmt(lastRun.score);
-  $('name-map').textContent = (lastRun.infinity ? lastRun.mapName.toUpperCase() + ' INFINITY' : 'CLASSIC') + ' \u00b7 ROUND ' + lastRun.round;
+  if (nameEntryMode === 'rename') {
+    $('name-title').textContent = 'CHANGE NAME';
+    $('name-score').textContent = savedPlayerName() || 'NOT SET';
+    $('name-map').textContent = 'USED FOR FUTURE LEADERBOARD SCORES';
+    $('btn-name-ok').textContent = 'SAVE NAME';
+  } else {
+    $('name-title').textContent = 'NEW TOP ' + (tier || 10) + '!';
+    $('btn-name-ok').textContent = 'SAVE SCORE';
+    $('name-score').textContent = fmt(lastRun.score);
+    $('name-map').textContent = (lastRun.infinity ? lastRun.mapName.toUpperCase() + ' INFINITY' : 'CLASSIC') + ' \u00b7 ROUND ' + lastRun.round;
+  }
   syncNameCount(); show('ov-name', true); Sfx.gold();
   setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) {} }, 50);
 }
@@ -2893,20 +2929,51 @@ function syncNameCount() { $('name-count').textContent = Array.from($('name-inpu
 $('name-input').addEventListener('input', syncNameCount);
 $('name-input').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') submitName(); });
 function submitName() {
-  if ($('ov-name').classList.contains('hidden')) return;
+  if ($('ov-name').classList.contains('hidden') || nameSubmitting) return;
   const name = Leaderboard.cleanName($('name-input').value);
   store.set('playerName', name); show('ov-name', false); $('name-input').blur(); Sfx.buy();
+  if (nameEntryMode === 'rename') { nameEntryMode = 'score'; updateBoardNameChip(); return; }
+  nameSubmitting = true;
+  submitRunScore(name).then(() => { nameSubmitting = false; }, () => { nameSubmitting = false; });
+}
+/** Submit lastRun under the given name, then show game over with the (global) rank banner. */
+function submitRunScore(name) {
   const ts = Date.now(); lastEntryTs = ts;
-  Leaderboard.submitScore(lastRun.map, { name, score: lastRun.score, round: lastRun.round, weapon: lastRun.weapon, ts, infinity: !!lastRun.infinity }).then(r => {
+  return Leaderboard.submitScore(lastRun.map, { name, score: lastRun.score, round: lastRun.round, weapon: lastRun.weapon, map: lastRun.map, ts, infinity: !!lastRun.infinity }).then(r => {
+    lastRankSource = r.source || 'local';
+    lastSubmitRank = r.rank || null;
     const next = afterFinalize; afterFinalize = null;
     showOver(r.rank);
+    if (next) next();
+  }, () => {
+    const next = afterFinalize; afterFinalize = null;
+    showOver(null);
     if (next) next();
   });
 }
 $('btn-name-ok').addEventListener('click', () => { Sfx.click(); submitName(); });
 
 // ---------------- leaderboard ----------------
-let boardMap = 'meadow', boardFrom = 'title', boardInf = false;
+let boardMap = 'meadow', boardFrom = 'title', boardInf = false, boardTier = 10, boardReq = 0;
+function tierForRankLocal(rank) {
+  if (!rank || rank < 1) return 10;
+  if (rank <= 10) return 10;
+  if (rank <= 50) return 50;
+  return 100;
+}
+function updateBoardNameChip() {
+  const el = $('board-name-txt'); if (!el) return;
+  const n = savedPlayerName();
+  el.textContent = n ? ('YOUR NAME: ' + n) : 'YOUR NAME: NOT SET';
+  const b = $('btn-board-rename'); if (b) b.textContent = n ? 'CHANGE NAME' : 'SET NAME';
+}
+function syncTierButtons() {
+  document.querySelectorAll('#board-tiers [data-tier]').forEach(b => b.classList.toggle('on', Number(b.dataset.tier) === boardTier));
+}
+function isMineRow(e) {
+  if (!e || !lastEntryTs) return false;
+  return Number(e.ts) === Number(lastEntryTs);
+}
 function openBoard(map, from, inf) {
   boardFrom = from || boardFrom;
   if (inf != null) boardInf = !!inf;
@@ -2914,28 +2981,55 @@ function openBoard(map, from, inf) {
   else if (from === 'over' && lastRun) boardInf = !!lastRun.infinity;
   else boardInf = false;
   boardMap = boardInf ? (map || boardMap || Meta.save.equip.map) : 'classic';
+  // Right after submitting a score, open the tier that contains the player's rank.
+  if (from === 'over' && lastSubmitRank) { boardTier = tierForRankLocal(lastSubmitRank); lastSubmitRank = null; }
   $('board-tabs').innerHTML = '';
   $('board-modes').innerHTML = '';
   if (boardInf) {
     const maps = ECON.MAPS.filter(m => Meta.isCleared(m.id));
     maps.forEach(m => $('board-tabs').appendChild(btn(m.name.toUpperCase(), 'small' + (m.id === boardMap ? ' on' : ''), () => openBoard(m.id, boardFrom, true))));
   }
-  $('board-list').innerHTML = '<div class="note">LOADING...</div>';
+  syncTierButtons();
+  updateBoardNameChip();
   show('ov-board', true);
-  Leaderboard.fetchTop(boardInf ? boardMap : 'meadow', undefined, boardInf).then(({ list, source }) => {
-    const src = source === 'online' ? 'ONLINE TOP 10' : 'TOP 10 ON THIS DEVICE';
-    const mapNm = boardInf ? ((mapDef(boardMap) || { name: boardMap }).name.toUpperCase() + ' INFINITY · ') : 'CLASSIC · ';
-    $('board-src').textContent = mapNm + src;
+  renderBoard();
+}
+function renderBoard() {
+  const req = ++boardReq;
+  const tier = boardTier;
+  const inf = boardInf, map = boardMap;
+  $('board-list').innerHTML = '<div class="note">LOADING...</div>';
+  $('board-src').textContent = 'LOADING...';
+  Leaderboard.fetchTop(inf ? map : 'meadow', tier, inf).then(({ list, source }) => {
+    if (req !== boardReq) return; // a newer request (tier/map switch) superseded this one
+    list = list || [];
+    const scope = source === 'online' ? 'GLOBAL' : 'THIS DEVICE';
+    const boardNm = inf ? ((mapDef(map) || { name: map }).name.toUpperCase() + ' INFINITY') : 'CLASSIC';
+    $('board-src').textContent = scope + ' TOP ' + tier + ' \u00b7 ' + boardNm;
     const rows = [];
-    for (let i = 0; i < 10; i++) {
+    const shown = tier === 10 ? 10 : Math.max(10, Math.min(tier, list.length));
+    for (let i = 0; i < shown; i++) {
       const e = list[i];
-      rows.push(e ? `<div class="brow${e.ts === lastEntryTs ? ' me' : ''}"><span class="rk">${i + 1}</span><b>${esc(Leaderboard.nameOf(e))}<small>${esc(((WDEF(e.weapon) || {}).name || '').toUpperCase())}</small></b><span class="sc">${fmt(e.score)}</span><span class="rd">R${e.round || 0}</span></div>`
-        : `<div class="brow empty"><span class="rk">${i + 1}</span><b>---</b><span class="sc">0</span><span class="rd"></span></div>`);
+      rows.push(e ? '<div class="brow' + (isMineRow(e) ? ' me' : '') + '"><span class="rk">' + (i + 1) + '</span><b>' + esc(Leaderboard.nameOf(e)) + '<small>' + esc(((WDEF(e.weapon) || {}).name || '').toUpperCase()) + '</small></b><span class="sc">' + fmt(e.score) + '</span><span class="rd">R' + (e.round || 0) + '</span></div>'
+        : '<div class="brow empty"><span class="rk">' + (i + 1) + '</span><b>---</b><span class="sc">0</span><span class="rd"></span></div>');
     }
+    if (tier !== 10 && list.length < tier) rows.push('<div class="board-foot">Showing ' + list.length + ' of ' + tier + '</div>');
     $('board-list').innerHTML = rows.join('');
     $('btn-board-share').disabled = !list.length;
+    const me = $('board-list').querySelector('.brow.me');
+    if (me && me.scrollIntoView) { try { me.scrollIntoView({ block: 'center' }); } catch (e) { me.scrollIntoView(); } }
+  }).catch(() => {
+    if (req !== boardReq) return;
+    $('board-list').innerHTML = '<div class="note">COULD NOT LOAD SCORES</div>';
   });
 }
+document.querySelectorAll('#board-tiers [data-tier]').forEach(b => b.addEventListener('click', () => {
+  Sfx.click();
+  boardTier = Number(b.dataset.tier) || 10;
+  syncTierButtons();
+  renderBoard();
+}));
+$('btn-board-rename').addEventListener('click', () => { Sfx.click(); openNameEntry(null, 'rename'); });
 $('btn-board').addEventListener('click', () => { Sfx.init(); Sfx.click(); openBoard(null, 'title', false); });
 $('btn-go-board').addEventListener('click', () => { Sfx.click(); finalizeDeferredRun(() => openBoard(lastRun ? lastRun.map : Meta.save.equip.map, 'over', !!(lastRun && lastRun.infinity))); });
 $('btn-board-close').addEventListener('click', () => { Sfx.click(); show('ov-board', false); });

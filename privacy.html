@@ -37,27 +37,33 @@ address { font-style: normal; color: #cfe0ff; }
 <main>
   <a class="back" href="index.html">Back to Pixel Hunt</a>
   <h1>PRIVACY POLICY</h1>
-  <p class="sub">Pixel Hunt &middot; Cache Brands LLC &middot; Last updated Dec 9, 2026</p>
+  <p class="sub">Pixel Hunt &middot; Cache Brands LLC &middot; Last updated Dec 25, 2026</p>
 
   <p>This policy describes how <b>Cache Brands LLC</b> ("we", "us") handles information when you play Pixel Hunt on the web in the Pixel Hunt Android app (package <code>com.cachebrands.pixelhunt</code>, distributed on Google Play), or in the Pixel Hunt iPhone app (bundle ID <code>com.cachebrands.pixelhunt</code>, distributed on the Apple App Store).</p>
 
   <h2>Summary</h2>
-  <p>We (Cache Brands LLC) do not run servers that collect your personal data, and we do not sell personal data. Your progress is stored on your device. <b>Starting with Android app version 1.2.0</b>, the app shows ads through <b>Google AdMob</b> and offers optional <b>in-app purchases through Google Play</b>. Google collects some device data for those services, as described below. Android versions before 1.2.0 contain no ad SDK and no purchases. The web version never shows real ads and never charges you.</p>
+  <p>We (Cache Brands LLC) do not sell personal data. Your progress is stored on your device. The only information sent to our leaderboard service is what is described under "Global leaderboard" below. <b>Starting with Android app version 1.2.0</b>, the app shows ads through <b>Google AdMob</b> and offers optional <b>in-app purchases through Google Play</b>. Google collects some device data for those services, as described below. Android versions before 1.2.0 contain no ad SDK and no purchases. The web version never shows real ads and never charges you.</p>
 
   <h2>iPhone app (iOS)</h2>
-  <p>The Pixel Hunt iPhone app contains <b>no ads, no in-app purchases, no analytics, and no tracking</b>. It does not use the advertising identifier (IDFA), does not show an App Tracking Transparency prompt, and does not collect or transmit any personal data to us or to anyone else. Your save, scores, and settings stay in the app's local storage on your iPhone and are removed when you delete the app. If you turned on iCloud Backup in iOS settings, Apple may include the app's data in your personal iCloud backup; that backup is controlled by your Apple account and we cannot access it.</p>
+  <p>The Pixel Hunt iPhone app contains <b>no ads, no in-app purchases, no analytics, and no tracking</b>. It does not use the advertising identifier (IDFA), does not show an App Tracking Transparency prompt, and does not collect or transmit any personal data to us or to anyone else, apart from the optional global leaderboard entry described below (a display name you choose, plus your score details). Your save, scores, and settings stay in the app's local storage on your iPhone and are removed when you delete the app. If you turned on iCloud Backup in iOS settings, Apple may include the app's data in your personal iCloud backup; that backup is controlled by your Apple account and we cannot access it.</p>
 
   <h2>No account required</h2>
   <p>You can play Pixel Hunt without creating an account or signing in. We do not ask for a login, password, or profile.</p>
 
   <h2>Data stored on your device</h2>
-  <p>The game keeps the following in your browser's or app's local storage (on your device only). It is not uploaded to our servers today:</p>
+  <p>The game keeps the following in your browser's or app's local storage (on your device only):</p>
   <ul>
     <li>Game saves: money, upgrades, equipment, map clears, checkpoints, missions, achievements, and settings (including Sound and Music preferences).</li>
     <li>Scores: your high scores, including separate Classic and Infinity bests per map.</li>
-    <li>A local leaderboard of top scores on this device, which may include a player name you type (up to 12 characters) when a run qualifies.</li>
+    <li>A local copy of leaderboard top scores on this device, which may include a player name you type (up to 12 characters) when a run qualifies. This copy is also used when the global leaderboard cannot be reached.</li>
   </ul>
-  <p>If you type a name for the leaderboard, it stays on this device unless you later choose to submit scores to an optional online leaderboard (not enabled at this time).</p>
+  <h2>Global leaderboard</h2>
+  <p>Pixel Hunt has a shared global leaderboard so every player can see the top scores of other players: a Top 10, Top 50 and Top 100 for Classic, and a Top 10, Top 50 and Top 100 for each Infinity map. When a run finishes with a score in the global Top 100, the game sends a leaderboard entry to our leaderboard database, which is hosted by Supabase (our database provider). The entry contains:</p>
+  <ul>
+    <li>The display name you choose (up to 12 characters). It is remembered on your device, and you can change it from the leaderboard screen. Please do not use your real name if you do not want it shown.</li>
+    <li>The score, the round reached, the weapon used, the map, whether it was an Infinity run, and the time the score was submitted.</li>
+  </ul>
+  <p>These entries are public: every player who opens the leaderboard can see them. No account, email address, or other personal information is required, and we do not ask for any. Like any internet service, the database provider receives technical information such as your IP address when the game loads or submits scores; we do not use it to identify you. The first time you qualify you are asked for a name; after that, qualifying scores are submitted automatically under your saved name. If the global leaderboard cannot be reached, the game uses the leaderboard stored on your device.</p>
   <p>On Android, the system's own backup feature (if you turned it on in your device settings) may include the app's save data in your personal Google backup so it can be restored to a new phone. That backup is controlled by your Google account; we cannot access it.</p>
 
   <h2>Advertising (Google AdMob, Android app 1.2.0+)</h2>
@@ -86,7 +92,7 @@ address { font-style: normal; color: #cfe0ff; }
   <p>Pixel Hunt is a general-audience game. It is <b>not directed at children under 13</b>, and we do not knowingly collect personal information from children under 13. If you believe a child under 13 has provided personal information to us, contact us using the address below and we will delete it.</p>
 
   <h2>How to delete data</h2>
-  <p>Because save data, scores, leaderboard names, and purchase records live on your device, you can delete them by clearing this site's or app's data (for example, clearing site data or cookies for this origin in your browser, or, on Android, Settings &rarr; Apps &rarr; Pixel Hunt &rarr; Storage &rarr; Clear storage, or uninstalling the app). That removes your save, settings, and local scores from that device. One-time purchases stay on your Google account and can be restored with Restore Purchases. To manage advertising data held by Google, use your advertising ID settings and <a href="https://myadcenter.google.com" rel="noopener">My Ad Center</a>.</p>
+  <p>Save data, scores, your saved leaderboard name, and purchase records live on your device, and you can delete them by clearing this site's or app's data (for example, clearing site data or cookies for this origin in your browser, or, on Android, Settings &rarr; Apps &rarr; Pixel Hunt &rarr; Storage &rarr; Clear storage, or uninstalling the app). That removes your save, settings, and local scores from that device. To ask us to remove a name or score you submitted to the global leaderboard, contact us using the address below. One-time purchases stay on your Google account and can be restored with Restore Purchases. To manage advertising data held by Google, use your advertising ID settings and <a href="https://myadcenter.google.com" rel="noopener">My Ad Center</a>.</p>
 
   <h2>Changes</h2>
   <p>We may update this policy from time to time. The "Last updated" date at the top will change when we do. Continued use of the game after an update means you accept the revised policy.</p>

@@ -52,7 +52,7 @@ MORE TO DO
 • Missions with cash rewards
 • Daily login rewards
 • Perfect-round streaks and checkpoints every 5 rounds
-• A Top 10 leaderboard per mode, kept on your device
+• Global Top 10, Top 50 and Top 100 leaderboards for Classic and for each Infinity map, shared by all players
 • Hunter outfits and style unlocks
 • Sound effects and a chiptune soundtrack (toggle anytime)
 
@@ -83,7 +83,7 @@ Welcome to Pixel Hunt on iPhone! Five maps, 15 bosses, six weapons, turrets and 
 - Notes for the reviewer:
 
 ```
-Pixel Hunt is a free, offline pixel-art arcade shooter. No account, no ads, no in-app purchases and no tracking in the iOS app. Tap targets to shoot, tap RELOAD to reload. All gameplay is local; the app makes no background network requests. The shooting targets are cartoon pixel-art animals and fantasy bosses with no blood.
+Pixel Hunt is a free, offline pixel-art arcade shooter. No account, no ads, no in-app purchases and no tracking in the iOS app. Tap targets to shoot, tap RELOAD to reload. All gameplay is local. The only network use is the global leaderboard, which loads the top scores and submits a qualifying score with the display name you choose. The shooting targets are cartoon pixel-art animals and fantasy bosses with no blood.
 ```
 
 ## Age rating questionnaire (new 2025 Apple questionnaire; answer conservatively)
@@ -111,14 +111,14 @@ Expected result: roughly **9+ to 13+** depending on how Apple weighs the "freque
 
 Verified in code on Dec 9, 2026:
 
-- The iOS bundle makes **no network requests** (the only `fetch` is the online leaderboard stub, disabled: `LEADERBOARD_CONFIG.online.enabled = false`; the headless test records zero outside requests).
+- Since the global leaderboard update (Dec 25, 2026), the game contacts the Supabase leaderboard (`tiyvnmbqjoxpuvxekyya.supabase.co`) to read the global Top 10/50/100 and to submit a score that qualifies for the global Top 100. The submitted entry is the display name (up to 12 chars), score, round, weapon, map, Infinity flag and timestamp. No account, email, device identifier or tracking. The iOS 1.2.0 build released Dec 11, 2026 predates this and made no network requests.
 - No analytics, crash reporter, ad SDK (AdMob is not compiled in), StoreKit/IAP, account system, or server of ours.
-- Saves, scores, settings and the optional leaderboard name (12 chars) live only in the WebView local storage on the device.
+- Saves, scores, settings and the saved leaderboard name (12 chars) live in the WebView local storage on the device; qualifying leaderboard entries are also stored publicly on the global leaderboard.
 - No `NSUserTrackingUsageDescription` and no ATT prompt; no IDFA; no tracking domains.
 
 | App Store Connect question | Answer |
 |---|---|
-| Do you or your third-party partners collect data from this app? | **No: "Data Not Collected"** |
+| Do you or your third-party partners collect data from this app? | **Needs review before the next iOS submission:** the global leaderboard now sends a user-chosen display name and score details (likely "User Content" / gameplay content, not linked to identity, not used for tracking). The earlier "Data Not Collected" answer applied to iOS 1.2.0. |
 | Tracking | **No** |
 | Third-party SDKs that collect data | None |
 

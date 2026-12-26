@@ -174,7 +174,12 @@ ul.how li { margin-bottom: 6px; }
 .rank { color: #7dff7a; font-size: 14px; }
 #board-tabs { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
 #board-tabs .pbtn { font-size: 10px; padding: 6px 6px; }
-#board-list { display: flex; flex-direction: column; gap: 3px; }
+#board-list { display: flex; flex-direction: column; gap: 3px; max-height: min(46vh, 420px); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding-right: 2px; }
+#board-tiers { margin: 4px 0 2px; flex-wrap: nowrap; }
+#board-tiers .pbtn { font-size: 11px; padding: 6px 2px; }
+.board-name { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 10px; color: #9fc4ff; font-weight: 700; margin: 2px 0; }
+.board-name .pbtn.tiny-btn { font-size: 9px; padding: 4px 6px; background: #2b4f8f; }
+.board-foot { font-size: 9px; color: #9fc4ff; text-align: center; font-weight: 700; padding: 3px 0 1px; opacity: .85; }
 .brow { display: grid; grid-template-columns: 22px 1fr auto 34px; gap: 4px; align-items: center; font-size: 13px; background: #0f1a2e; border: 2px solid #000; padding: 4px 6px; text-align: left; }
 .brow .rk { color: #9fc4ff; } .brow b { color: #ffe066; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .brow b small { display: block; font-size: 8px; color: #9fc4ff; letter-spacing: 0; } .brow .sc { text-align: right; }
 .brow .rd { color: #9fc4ff; font-size: 10px; text-align: right; }
@@ -632,7 +637,8 @@ h2.gold, #go-title.gold { color: #ffe066; }
 
 #ov-title, #ov-infinity { z-index: 5; } /* backdrop under the game-over modal */
 #ov-shop, #ov-board, #ov-how, #ov-about, #ov-missions, #ov-daily,
-#ov-pause, #ov-continue, #ov-name, #ov-adfree { z-index: 30; } /* sheets above game-over */
+#ov-pause, #ov-continue, #ov-adfree { z-index: 30; } /* sheets above game-over */
+#ov-name { z-index: 34; } /* name entry / change name above the leaderboard sheet */
 #ov-infinity .x-close { position: absolute; top: 8px; right: 8px; }
 #go-bonus { margin: 4px 0 8px; font-size: 14px; text-shadow: 2px 2px 0 #000; }
 #btn-next-map { width: 100%; max-width: none; margin: 8px 0; }

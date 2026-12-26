@@ -289,7 +289,7 @@
   <!-- leaderboard name entry -->
   <div id="ov-name" class="overlay hidden">
     <div class="panel">
-      <h2>NEW TOP 10!</h2>
+      <h2 id="name-title">NEW TOP 10!</h2>
       <p><b id="name-score" class="gold">0</b><br><small id="name-map"></small></p>
       <label for="name-input">YOUR NAME (UP TO 12)</label>
       <input id="name-input" type="text" maxlength="12" autocomplete="nickname" autocapitalize="words" spellcheck="false" enterkeyhint="done" placeholder="HUNTER">
@@ -305,6 +305,12 @@
       <h2>LEADERBOARD</h2>
       <div id="board-tabs"></div>
       <div id="board-modes" class="row2"></div>
+      <div id="board-tiers" class="row3" role="tablist" aria-label="Leaderboard size">
+        <button type="button" class="pbtn small on" data-tier="10">TOP 10</button>
+        <button type="button" class="pbtn small" data-tier="50">TOP 50</button>
+        <button type="button" class="pbtn small" data-tier="100">TOP 100</button>
+      </div>
+      <div id="board-name" class="board-name"><span id="board-name-txt">YOUR NAME: NOT SET</span><button type="button" id="btn-board-rename" class="pbtn tiny-btn">CHANGE NAME</button></div>
       <div id="board-src" class="shop-sub"></div>
       <div id="board-list"></div>
       <button id="btn-board-share" class="pbtn fb">SHARE TO FACEBOOK</button>

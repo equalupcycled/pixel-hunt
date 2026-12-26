@@ -62,7 +62,7 @@
     <button type="button" id="btn-auto-boost-t" class="pbtn green boost-btn">&#9654; AD: Auto Reload 15 min</button>
     <button type="button" id="btn-adfree-t" class="pbtn adfree-buy">REMOVE ADS $2.99</button>
     <div class="tiny adfree-owned hidden">ADS REMOVED on this device</div>
-    <div class="row"><button id="btn-board" class="pbtn small">LEADERBOARD</button><button type="button" id="btn-store-t" class="pbtn small store-btn hidden">$ STORE</button></div>
+    <div class="row"><button id="btn-board" class="pbtn small">LEADERBOARD</button><button type="button" id="btn-store-t" class="pbtn small store-btn hidden">$ STORE</button><button type="button" id="btn-cloud-t" class="pbtn small cloud-btn">CLOUD SAVE</button></div>
     <div class="row" id="title-audio">
       <div class="audio-toggle">
         <button type="button" id="btn-sfx-t" class="icon-btn sfx-btn" aria-label="Sound on" aria-pressed="true"><span class="icon-face">S</span></button>
@@ -213,6 +213,7 @@
       <button type="button" id="btn-auto-boost-p" class="pbtn green boost-btn">&#9654; AD: Auto Reload 15 min</button>
       <button type="button" id="btn-adfree-p" class="pbtn adfree-buy">REMOVE ADS $2.99</button>
       <div class="tiny adfree-owned hidden">ADS REMOVED on this device</div>
+      <button type="button" id="btn-cloud-p" class="pbtn small cloud-btn">CLOUD SAVE</button>
       <button id="btn-quit" class="pbtn">QUIT TO TITLE</button>
     </div>
   </div>
@@ -333,7 +334,74 @@
 
   <!-- ad layer (managed by js/ads.js) -->
   <div id="ov-ad" class="overlay hidden"></div>
+
+  <!-- cloud save / optional account modal -->
+  <div id="ov-cloud" class="overlay hidden">
+    <div class="panel cloud-panel">
+      <button type="button" class="x-close" id="btn-cloud-close" aria-label="Close"><span class="x-art" aria-hidden="true"></span></button>
+      <h2>CLOUD SAVE</h2>
+      <div id="cloud-status" class="cloud-status hidden" role="status" aria-live="polite"></div>
+
+      <div id="cloud-signed-out" class="cloud-section">
+        <div class="tiny cloud-note">Optional: sign in to back up &amp; sync your progress across devices. Playing without an account still saves locally on this device.</div>
+        <button type="button" id="btn-cloud-google" class="pbtn cloud-oauth-btn cloud-google-btn">SIGN IN WITH GOOGLE</button>
+        <button type="button" id="btn-cloud-apple" class="pbtn cloud-oauth-btn cloud-apple-btn hidden">SIGN IN WITH APPLE</button>
+        <div class="cloud-divider"><span>OR EMAIL</span></div>
+        <form id="cloud-email-form" class="cloud-form" novalidate>
+          <input id="cloud-email" type="email" autocomplete="email" inputmode="email" placeholder="Email address" aria-label="Email address" required>
+          <input id="cloud-password" type="password" autocomplete="current-password" placeholder="Password (6+ chars)" aria-label="Password" required>
+          <button type="submit" id="btn-cloud-email-submit" class="pbtn">SIGN IN WITH EMAIL</button>
+        </form>
+        <div class="cloud-links">
+          <button type="button" id="btn-cloud-mode-toggle" class="linkish">New player? Create account</button>
+          <button type="button" id="btn-cloud-forgot" class="linkish">Forgot password?</button>
+        </div>
+      </div>
+
+      <div id="cloud-signed-in" class="cloud-section hidden">
+        <div class="cloud-card">
+          <div class="cloud-card-lbl">SIGNED IN AS</div>
+          <div id="cloud-account-email" class="cloud-email"></div>
+          <div id="cloud-last-synced" class="cloud-meta"></div>
+        </div>
+        <button type="button" id="btn-cloud-sync" class="pbtn green">SYNC NOW</button>
+        <button type="button" id="btn-cloud-signout" class="pbtn small">SIGN OUT</button>
+        <div class="cloud-danger-zone">
+          <button type="button" id="btn-cloud-delete-open" class="pbtn small cloud-danger-btn">DELETE ACCOUNT</button>
+          <div id="cloud-delete-confirm" class="cloud-delete-box hidden">
+            <div class="cloud-delete-warn">Permanently delete your Cache Brands account and all cloud saves? This cannot be undone.</div>
+            <div class="row">
+              <button type="button" id="btn-cloud-delete-yes" class="pbtn small cloud-danger-btn">YES, DELETE</button>
+              <button type="button" id="btn-cloud-delete-no" class="pbtn small">CANCEL</button>
+            </div>
+          </div>
+          <div class="tiny cloud-del-link"><a href="https://cachebrands.com/account-deletion/" target="_blank" rel="noopener">Account deletion info</a></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- cloud save conflict modal -->
+  <div id="ov-cloud-conflict" class="overlay hidden">
+    <div class="panel cloud-panel">
+      <h2>CHOOSE SAVE</h2>
+      <div class="tiny cloud-note">Both your cloud account and this device have different progress. Pick which save to keep:</div>
+      <div class="cloud-conflict-grid">
+        <div class="cloud-conflict-card">
+          <div class="cloud-card-lbl">CLOUD SAVE</div>
+          <div id="cloud-conflict-cloud" class="cloud-conflict-stats"></div>
+          <button type="button" id="btn-conflict-cloud" class="pbtn green">KEEP CLOUD SAVE</button>
+        </div>
+        <div class="cloud-conflict-card">
+          <div class="cloud-card-lbl">THIS DEVICE</div>
+          <div id="cloud-conflict-local" class="cloud-conflict-stats"></div>
+          <button type="button" id="btn-conflict-local" class="pbtn">KEEP THIS DEVICE</button>
+        </div>
+      </div>
+    </div>
+  </div>
 </div>
+
 <script src="js/tap.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/ads.js"></script>
@@ -343,6 +411,7 @@
 <script src="js/leaderboard.js"></script>
 <script src="js/share.js"></script>
 <script src="js/game.js"></script>
+<script src="js/cloud.js"></script>
 <script src="js/native.js"></script>
 <script>
 // Capacitor / the test APK serve the game from https://localhost; a service worker there would

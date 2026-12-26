@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static checks for the iOS 1.3.0 project (runs on Linux, no Xcode needed). Exit 1 on any failure."""
+"""Static checks for the iOS 1.4.0 project (runs on Linux, no Xcode needed). Exit 1 on any failure."""
 import json, plistlib, re, sys
 from pathlib import Path
 
@@ -32,10 +32,20 @@ check('version from build settings', pl.get('CFBundleShortVersionString') == '$(
 # Xcode project
 pbx = (IOS / 'App' / 'App.xcodeproj' / 'project.pbxproj').read_text()
 check('bundle id com.cachebrands.pixelhunt', set(re.findall(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);', pbx)) == {'com.cachebrands.pixelhunt'})
-check('MARKETING_VERSION 1.3.0 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.3.0'})
+check('MARKETING_VERSION 1.4.0 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.4.0'})
 check('CURRENT_PROJECT_VERSION is a number', all(v.isdigit() for v in re.findall(r'CURRENT_PROJECT_VERSION = ([^;]+);', pbx)) and 'CURRENT_PROJECT_VERSION' in pbx)
 check('iPhone only (TARGETED_DEVICE_FAMILY = 1)', set(re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbx)) == {'1'})
 check('pbxproj braces balance', pbx.count('{') == pbx.count('}') and pbx.count('(') == pbx.count(')'))
+
+
+# Cloud Save / Sign in with Apple / Deep Link checks (1.4.0+)
+ent_path = APP / 'App.entitlements'
+ent_pl = plistlib.loads(ent_path.read_bytes()) if ent_path.exists() else {}
+check('App.entitlements has com.apple.developer.applesignin = [Default]', ent_pl.get('com.apple.developer.applesignin') == ['Default'], ent_pl)
+check('pbxproj sets CODE_SIGN_ENTITLEMENTS = App/App.entitlements', 'CODE_SIGN_ENTITLEMENTS = App/App.entitlements;' in pbx)
+check('pbxproj compiles CloudBridgePlugin.swift', 'CloudBridgePlugin.swift in Sources' in pbx and (APP / 'CloudBridgePlugin.swift').exists())
+url_schemes = [s for t in (pl.get('CFBundleURLTypes') or []) if isinstance(t, dict) for s in (t.get('CFBundleURLSchemes') or [])]
+check('Info.plist registers URL scheme com.cachebrands.pixelhunt', 'com.cachebrands.pixelhunt' in url_schemes, url_schemes)
 
 # Icons: every file listed exists, opaque PNG, right size
 sets = APP / 'Assets.xcassets' / 'AppIcon.appiconset'

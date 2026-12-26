@@ -12,7 +12,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const store = {
   get(k, d) { try { const v = localStorage.getItem('pixelhunt.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('pixelhunt.' + k, JSON.stringify(v)); } catch (e) {} },
+  set(k, v) { try { localStorage.setItem('pixelhunt.' + k, JSON.stringify(v)); } catch (e) {} if ((k === 'best' || k === 'playerName') && window.Cloud && window.Cloud.onLocalChange) window.Cloud.onLocalChange(); },
 };
 
 // ---------------- pixel font (3x5) ----------------
@@ -3222,7 +3222,7 @@ function cycleInfMap(d) {
   updateInfinity();
 }
 function openInfinityLobby() {
-  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-title'].forEach(id => show(id, false));
+  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-cloud', 'ov-cloud-conflict', 'ov-title'].forEach(id => show(id, false));
   paused = false; state = 'title'; targets = []; projs = []; holding = false; drawing = null; showGameButtons(false);
   titleBrowseMap = null;
   Meta.setMode('infinity'); shopInf = true;
@@ -3235,7 +3235,7 @@ function openInfinityLobby() {
 function toTitle() {
   finalizeDeferredRun();
 
-  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-infinity'].forEach(id => show(id, false));
+  ['ov-over', 'ov-pause', 'ov-shop', 'ov-continue', 'ov-board', 'ov-name', 'ov-how', 'ov-about', 'ov-missions', 'ov-daily', 'ov-adfree', 'ov-store', 'ov-cloud', 'ov-cloud-conflict', 'ov-infinity'].forEach(id => show(id, false));
   paused = false; state = 'title'; targets = []; projs = []; holding = false; drawing = null; showGameButtons(false); Meta.persist();
   titleBrowseMap = null;
   Meta.setMode('campaign'); shopInf = false;
@@ -3257,7 +3257,7 @@ function newGame(fromRound, opts) {
   if (!carry && !resume) finalizeDeferredRun();
 
   Sfx.init(); Sfx.click(); Ads.init();
-  ['ov-title', 'ov-over', 'ov-pause', 'ov-shop', 'ov-daily', 'ov-board', 'ov-how', 'ov-about', 'ov-missions', 'ov-infinity'].forEach(id => show(id, false));
+  ['ov-title', 'ov-over', 'ov-pause', 'ov-shop', 'ov-daily', 'ov-board', 'ov-how', 'ov-about', 'ov-missions', 'ov-cloud', 'ov-cloud-conflict', 'ov-infinity'].forEach(id => show(id, false));
   infinity = !!(opts && opts.infinity);
   Meta.setMode(infinity ? 'infinity' : 'campaign');
   shopInf = !!infinity;
@@ -3953,7 +3953,7 @@ if ($('btn-adfree-cancel')) $('btn-adfree-cancel').addEventListener('click', can
 
 // debug/test hooks (used by tools/test_playwright.py)
 window.PH = {
-  get state() { return state; }, get targets() { return targets; }, get score() { return score; }, get weapon() { return wpn; }, get turrets() { return turrets; },
+  get state() { return state; }, get targets() { return targets; }, refreshFromStorage() { best = store.get('best', 0); updateTitle(); refreshAdFreeUI(); boostBtnStamp = ''; refreshBoostButtons(); }, get score() { return score; }, get weapon() { return wpn; }, get turrets() { return turrets; },
   turretStats: () => turretStats, resetTurretStats, dropEgg(boss) { dropEgg(boss || bossT || { x: W / 2, y: SKY_TOP + 70 }); },
   holdRound(on) { holdRound = !!on; }, get holdRoundOn() { return holdRound; },
   pickTurretTarget, turretValid, timeToLeave,

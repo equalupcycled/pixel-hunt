@@ -22,90 +22,90 @@ window.Meta = (() => {
     iap: { owned: {}, tokens: [] },
   });
   function merge(d, s) { for (const k in s) { if (s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && d[k] && typeof d[k] === 'object') merge(d[k], s[k]); else d[k] = s[k]; } return d; }
-  let save = def();
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    if (s) {
+  function normalizeSave(s) {
+    let out = def();
+    if (!s || typeof s !== 'object') return out;
+    const copy = JSON.parse(JSON.stringify(s));
       // v1 -> v2 migration: shotgun tracks moved under "shotgun.*"
-      if (!s.v && s.lv) {
+      if (!copy.v && copy.lv) {
         const map = { gun: 'shotgun.cap', reload: 'shotgun.reload', choke: 'shotgun.choke' };
-        for (const k in map) if (k in s.lv) { s.lv[map[k]] = s.lv[k]; delete s.lv[k]; }
-        s.v = 2;
+        for (const k in map) if (k in copy.lv) { copy.lv[map[k]] = copy.lv[k]; delete copy.lv[k]; }
+        copy.v = 2;
       }
-      save = merge(def(), s);
+      out = merge(def(), copy);
       // clamp campaign levels; Infinity levels may go past the original cap (except unlocks / turret pads / maps)
-      E.TRACKS.forEach(t => { save.lv[t.id] = Math.max(0, Math.min(t.val.length - 1, save.lv[t.id] | 0)); });
-      Object.keys(save.lv).forEach(k => { if (k.startsWith('map.')) return; if (!E.TRACKS.find(t => t.id === k)) delete save.lv[k]; });
+      E.TRACKS.forEach(t => { out.lv[t.id] = Math.max(0, Math.min(t.val.length - 1, out.lv[t.id] | 0)); });
+      Object.keys(out.lv).forEach(k => { if (k.startsWith('map.')) return; if (!E.TRACKS.find(t => t.id === k)) delete out.lv[k]; });
       // v2 -> v3: Infinity / map-clear fields. Anyone who already reached the clear round is granted the clear (and Infinity).
-      save.cleared = save.cleared || {};
-      save.bestInfinityByMap = save.bestInfinityByMap || {};
-      save.roundInfinityByMap = save.roundInfinityByMap || {};
-      save.ckptInf = save.ckptInf || {};
-      save.ckptRun = save.ckptRun || {};
+      out.cleared = out.cleared || {};
+      out.bestInfinityByMap = out.bestInfinityByMap || {};
+      out.roundInfinityByMap = out.roundInfinityByMap || {};
+      out.ckptInf = out.ckptInf || {};
+      out.ckptRun = out.ckptRun || {};
       E.MAPS.forEach(m => {
-        if ((save.roundByMap[m.id] || 0) >= E.CLEAR_ROUND && !save.cleared[m.id]) save.cleared[m.id] = 'migrated';
-        if ((save.ckpt[m.id] || 0) > E.CLEAR_ROUND) save.ckpt[m.id] = E.CLEAR_ROUND;
+        if ((out.roundByMap[m.id] || 0) >= E.CLEAR_ROUND && !out.cleared[m.id]) out.cleared[m.id] = 'migrated';
+        if ((out.ckpt[m.id] || 0) > E.CLEAR_ROUND) out.ckpt[m.id] = E.CLEAR_ROUND;
       });
       // v3 -> v4: shared Infinity wallet + upgrade tree, starting from the free shotgun. Campaign lv/bank/equip are left alone.
-      save.infBank = save.infBank || 0;
-      save.infLv = save.infLv || {};
+      out.infBank = out.infBank || 0;
+      out.infLv = out.infLv || {};
       E.TRACKS.forEach(t => {
-        const n = Math.max(0, save.infLv[t.id] | 0);
-        save.infLv[t.id] = E.cappedTrack(t) ? Math.min(t.val.length - 1, n) : n;
+        const n = Math.max(0, out.infLv[t.id] | 0);
+        out.infLv[t.id] = E.cappedTrack(t) ? Math.min(t.val.length - 1, n) : n;
       });
-      Object.keys(save.infLv).forEach(k => { if (!E.TRACKS.find(t => t.id === k)) delete save.infLv[k]; });
-      save.infEquip = save.infEquip || { primary: 'shotgun', secondary: null, turrets: [] };
-      if (!save.infEquip.primary) save.infEquip.primary = 'shotgun';
-      if (!Array.isArray(save.infEquip.turrets)) save.infEquip.turrets = [];
+      Object.keys(out.infLv).forEach(k => { if (!E.TRACKS.find(t => t.id === k)) delete out.infLv[k]; });
+      out.infEquip = out.infEquip || { primary: 'shotgun', secondary: null, turrets: [] };
+      if (!out.infEquip.primary) out.infEquip.primary = 'shotgun';
+      if (!Array.isArray(out.infEquip.turrets)) out.infEquip.turrets = [];
       // v4 -> v5: Perks tracks (perk.*) are new late-game upgrades. Missing keys start at 0 on both trees.
       E.TRACKS.filter(tr => tr.group === 'perk').forEach(tr => {
-        if (save.lv[tr.id] == null) save.lv[tr.id] = 0;
-        if (save.infLv[tr.id] == null) save.infLv[tr.id] = 0;
+        if (out.lv[tr.id] == null) out.lv[tr.id] = 0;
+        if (out.infLv[tr.id] == null) out.infLv[tr.id] = 0;
       });
-      save.v = Math.max(save.v || 2, 5);
+      out.v = Math.max(out.v || 2, 5);
       // v5 -> v6: wall-clock Auto Reload ad boost expiry (shared across Classic / Infinity).
-      if (save.autoBoostUntil == null || !isFinite(+save.autoBoostUntil)) save.autoBoostUntil = 0;
-      else save.autoBoostUntil = Math.max(0, +save.autoBoostUntil);
-      save.v = Math.max(save.v || 2, 6);
+      if (out.autoBoostUntil == null || !isFinite(+out.autoBoostUntil)) out.autoBoostUntil = 0;
+      else out.autoBoostUntil = Math.max(0, +out.autoBoostUntil);
+      out.v = Math.max(out.v || 2, 6);
       // v6 -> v7: dedicated weapon/turret damage tracks (*.dmg). Missing keys start at 0.
       E.TRACKS.filter(tr => tr.k === 'dmg' || tr.id.endsWith('.dmg')).forEach(tr => {
-        if (save.lv[tr.id] == null) save.lv[tr.id] = 0;
-        if (save.infLv[tr.id] == null) save.infLv[tr.id] = 0;
+        if (out.lv[tr.id] == null) out.lv[tr.id] = 0;
+        if (out.infLv[tr.id] == null) out.infLv[tr.id] = 0;
       });
-      save.v = Math.max(save.v || 2, 7);
+      out.v = Math.max(out.v || 2, 7);
       // v7 -> v8: maps unlock by clearing the previous map, not by purchase or "own N upgrades".
       // Keep access to any map already bought (lv['map.*']) or already played. Do not refund.
-      save.v = Math.max(save.v || 2, 8);
+      out.v = Math.max(out.v || 2, 8);
       // v8 -> v9: per-device Remove Ads flag.
-      if (save.adFree == null) save.adFree = false;
-      else save.adFree = !!save.adFree;
-      if (save.adFreeSession == null) save.adFreeSession = '';
-      else save.adFreeSession = String(save.adFreeSession || '');
-      save.v = Math.max(save.v || 2, 9);
+      if (out.adFree == null) out.adFree = false;
+      else out.adFree = !!out.adFree;
+      if (out.adFreeSession == null) out.adFreeSession = '';
+      else out.adFreeSession = String(out.adFreeSession || '');
+      out.v = Math.max(out.v || 2, 9);
       // Purchases (1.2.0): owned non-consumables + purchase tokens already granted (idempotent grants).
-      if (!save.iap || typeof save.iap !== 'object') save.iap = { owned: {}, tokens: [] };
-      if (!save.iap.owned || typeof save.iap.owned !== 'object' || Array.isArray(save.iap.owned)) save.iap.owned = {};
-      if (!Array.isArray(save.iap.tokens)) save.iap.tokens = [];
-      save.autoForever = !!save.autoForever;
+      if (!out.iap || typeof out.iap !== 'object') out.iap = { owned: {}, tokens: [] };
+      if (!out.iap.owned || typeof out.iap.owned !== 'object' || Array.isArray(out.iap.owned)) out.iap.owned = {};
+      if (!Array.isArray(out.iap.tokens)) out.iap.tokens = [];
+      out.autoForever = !!out.autoForever;
       // v9 -> v10: Infinity wallet/upgrades/equip are per map. Shared v4-v9 progress
       // moves to Meadow, or to the only Infinity map the player actually ran if that's trackable.
-      save.infByMap = save.infByMap || {};
-      if ((save.v || 0) < 10) {
-        const lvUsed = save.infLv && Object.keys(save.infLv).some(k => (save.infLv[k] | 0) > 0);
-        const eq = save.infEquip || {};
+      out.infByMap = out.infByMap || {};
+      if ((out.v || 0) < 10) {
+        const lvUsed = out.infLv && Object.keys(out.infLv).some(k => (out.infLv[k] | 0) > 0);
+        const eq = out.infEquip || {};
         const eqUsed = (eq.primary && eq.primary !== 'shotgun') || !!eq.secondary || (eq.turrets && eq.turrets.length);
-        const sharedUsed = (save.infBank | 0) > 0 || lvUsed || eqUsed;
+        const sharedUsed = (out.infBank | 0) > 0 || lvUsed || eqUsed;
         if (sharedUsed) {
           const played = E.MAPS.filter(m =>
-            (save.bestInfinityByMap && (save.bestInfinityByMap[m.id] | 0) > 0) ||
-            (save.roundInfinityByMap && (save.roundInfinityByMap[m.id] | 0) > 0) ||
-            (save.ckptInf && (save.ckptInf[m.id] | 0) > 0)
+            (out.bestInfinityByMap && (out.bestInfinityByMap[m.id] | 0) > 0) ||
+            (out.roundInfinityByMap && (out.roundInfinityByMap[m.id] | 0) > 0) ||
+            (out.ckptInf && (out.ckptInf[m.id] | 0) > 0)
           );
           const dest = played.length === 1 ? played[0].id : 'meadow';
-          const lv = Object.assign({}, save.infLv || {});
+          const lv = Object.assign({}, out.infLv || {});
           E.TRACKS.forEach(tr => { if (lv[tr.id] == null) lv[tr.id] = 0; });
-          save.infByMap[dest] = {
-            bank: save.infBank | 0,
+          out.infByMap[dest] = {
+            bank: out.infBank | 0,
             lv,
             equip: {
               primary: (eq.primary || 'shotgun'),
@@ -113,13 +113,13 @@ window.Meta = (() => {
               turrets: Array.isArray(eq.turrets) ? eq.turrets.slice() : []
             }
           };
-          save.infBank = 0;
-          save.infLv = Object.fromEntries(E.TRACKS.map(tr => [tr.id, 0]));
-          save.infEquip = { primary: 'shotgun', secondary: null, turrets: [] };
+          out.infBank = 0;
+          out.infLv = Object.fromEntries(E.TRACKS.map(tr => [tr.id, 0]));
+          out.infEquip = { primary: 'shotgun', secondary: null, turrets: [] };
         }
       }
       E.MAPS.forEach(m => {
-        const sl = save.infByMap[m.id];
+        const sl = out.infByMap[m.id];
         if (!sl) return;
         sl.bank = Math.max(0, sl.bank | 0);
         sl.lv = sl.lv || {};
@@ -131,11 +131,35 @@ window.Meta = (() => {
         if (!sl.equip.primary) sl.equip.primary = 'shotgun';
         if (!Array.isArray(sl.equip.turrets)) sl.equip.turrets = [];
       });
-      save.v = Math.max(save.v || 2, 10);
-    }
+      out.v = Math.max(out.v || 2, 10);
+    return out;
+  }
+
+  let save = def();
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY));
+    if (raw) save = normalizeSave(raw);
   } catch (e) {}
   try { const ob = +localStorage.getItem('pixelhunt.best') || 0; if (ob && !save.bestByMap.meadow) save.bestByMap.meadow = ob; } catch (e) {}
-  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} };
+  const persistListeners = [];
+  const onPersist = fn => { if (typeof fn === 'function') persistListeners.push(fn); };
+  const persist = (opts) => {
+    try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {}
+    for (let i = 0; i < persistListeners.length; i++) {
+      try { persistListeners[i](save, opts || {}); } catch (e) {}
+    }
+  };
+  function replaceSave(rawObj, opts) {
+    save = normalizeSave(rawObj);
+    if (save.equip && !hasMap(save.equip.map)) {
+      const owned = E.MAPS.filter(m => hasMap(m.id));
+      save.equip.map = (owned[owned.length - 1] || E.MAPS[0]).id;
+    }
+    while (save.missions.length < 3) save.missions.push(newMission());
+    persist(Object.assign({ replaced: true }, opts || {}));
+    return save;
+  }
+
 
   // ---------- upgrades ----------
   // mode: 'campaign' uses bank/lv/equip; 'infinity' uses a per-map wallet + tree (infByMap[map]).
@@ -476,7 +500,7 @@ window.Meta = (() => {
   }
 
   return {
-    get save() { return save; }, persist, track, val, maxed, costOf, totalBought, cheapestNext, anyAffordable, buy,
+    get save() { return save; }, persist, onPersist, normalizeSave, replaceSave, track, val, maxed, costOf, totalBought, cheapestNext, anyAffordable, buy,
     eligible, owns, hasTurret, hasMap, isCleared, markCleared, clearProgress, equipWeapon, mountTurret, buyCosmetic, selectMap,
     setMode, get mode() { return mode; }, isInf, bank, setBank, addBank, levelOf, activeEquip, withMode, infOf,
     MT, ACH, missionText, missionReward, progressOf, startRun, event, endRun, takeNotices,

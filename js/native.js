@@ -37,6 +37,8 @@ window.PH_handleBack = function PH_handleBack() {
     if (btn && !btn.disabled) { btn.click(); return true; }
     return true; // don't leave mid-ad
   }
+  if (vis('ov-cloud-conflict')) { if (window.Cloud && window.Cloud.closeConflictModal) window.Cloud.closeConflictModal(); return true; }
+  if (vis('ov-cloud')) return tap('btn-cloud-close');
   if (vis('shop-detail')) return tap('btn-shop-detail-close');
   if (vis('ov-how')) return tap('btn-how-close');
   if (vis('ov-about')) return tap('btn-about-close');

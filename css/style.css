@@ -736,14 +736,13 @@ html[data-ios] .title-legal-links a[href="home.html"] + span { display: none; }
 .go-more-body { display: flex; flex-direction: column; align-items: stretch; gap: 9px; }
 #ov-over.lose-simple #btn-adfree-o { display: none !important; }
 
-/* In-app purchase tiles on the main and Upgrades screens */
+/* In-app purchase tile on the main screen */
 .store-tile {
   font-family: inherit; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
   width: min(92%, 340px); flex: 0 0 auto; min-height: 68px; padding: 8px 10px; margin: 3px 0;
   background: #173d32; color: #fff; border: 3px solid #000; box-shadow: 0 0 0 2px #7dff7a, 0 4px 0 2px #000;
   text-align: left; cursor: pointer;
 }
-#ov-shop .store-tile { width: calc(100% - 4px); margin: 5px 2px; }
 .store-tile-icon { display: flex; align-items: center; justify-content: center; width: 38px; height: 42px; background: #ffd94a; color: #1a1200; border: 2px solid #000; box-shadow: inset -3px -3px 0 #c99b00; font-size: 25px; font-weight: 900; }
 .store-tile-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.15; min-width: 0; }
 .store-tile-text b { font-size: 17px; letter-spacing: 1px; color: #ffe066; }
@@ -756,3 +755,11 @@ html[data-ios] .title-legal-links a[href="home.html"] + span { display: none; }
 #ov-title:has(#btn-store-t:not(.hidden)) #btn-adfree-t { display: none !important; }
 #ov-title:has(#btn-store-t:not(.hidden)) { gap: 6px; }
 .store-tile-go { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; padding: 0; font-size: 24px; line-height: 1; }
+
+/* Store tab inside Upgrades */
+#shop-tabs button#btn-store-s { background: #236b46; color: #fff; box-shadow: inset 0 0 0 2px #7dff7a; }
+#shop-tabs button#btn-store-s.on { background: #f5c542; color: #000; box-shadow: inset 0 0 0 2px #fff3b0; }
+#shop-tabs .store-tab-icon { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; background: #ffd94a; color: #1a1200; border: 2px solid #000; font-size: 15px; line-height: 1; font-weight: 900; }
+#shop-store-list { display: flex; flex-direction: column; gap: 8px; padding: 2px; text-align: left; flex: 0 0 auto; }
+#btn-shop-restore { align-self: center; flex: 0 0 auto; }
+.shop-store-note { color: #9fc4ff; line-height: 1.4; text-align: center; }

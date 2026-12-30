@@ -2571,7 +2571,10 @@ function openShop(from = 'title', keep) {
   else shopFrom = from === 'round' ? 'title' : from; // upgrades are only between runs (title / game over)
   Meta.setMode(shopInf ? 'infinity' : 'campaign');
   if ($('shop-title')) $('shop-title').textContent = shopInf ? 'INFINITY UPGRADES' : 'UPGRADES';
-  if ($('btn-store-s')) $('btn-store-s').classList.toggle('hidden', shopInf || !(window.IAP && IAP.live())); // cash packs fill the Classic wallet
+  const storeAvailable = !shopInf && !!(window.IAP && IAP.live()); // cash packs fill the Classic wallet
+  if (shopTab === 'store' && !storeAvailable) shopTab = 'weapons';
+  if (shopTab === 'style' && shopInf) shopTab = 'weapons';
+  if ($('btn-store-s')) $('btn-store-s').classList.toggle('hidden', !storeAvailable);
   closeShopDetail();
   ensureShopTabIcons();
   if (!keep) $('shop-list').scrollTop = 0;
@@ -2587,7 +2590,8 @@ function openShop(from = 'title', keep) {
   const modes = $('shop-modes');
   if (modes) { modes.classList.add('hidden'); modes.innerHTML = ''; }
   document.querySelectorAll('#shop-tabs button').forEach(b => {
-    const hide = shopInf && b.dataset.tab === 'style';
+    const hide = (shopInf && b.dataset.tab === 'style') || (b.dataset.tab === 'store' && !storeAvailable);
+    b.setAttribute('aria-pressed', b.dataset.tab === shopTab ? 'true' : 'false');
     b.classList.toggle('hidden', hide);
     b.classList.toggle('on', b.dataset.tab === shopTab);
     b.classList.toggle('can', !hide && tabCanFor(b.dataset.tab));
@@ -2597,7 +2601,20 @@ function openShop(from = 'title', keep) {
   const midRun = false; // shop is never mid-run; kept so equip/mount buttons stay enabled between runs
   const eq = Meta.activeEquip();
   if (shopInf) { const nte = document.createElement('div'); nte.className = 'note'; nte.textContent = 'Infinity starts you over with the free shotgun. Money and upgrades here are only for this map, and never touch Classic or other Infinity maps.'; list.appendChild(nte); }
-  if (shopTab === 'weapons') {
+  if (shopTab === 'store') {
+    const intro = document.createElement('div'); intro.className = 'note'; intro.textContent = 'In-app purchases for Classic.';
+    list.appendChild(intro);
+    const items = document.createElement('div'); items.id = 'shop-store-list';
+    renderStore(items);
+    list.appendChild(items);
+    const restore = document.createElement('button'); restore.type = 'button'; restore.id = 'btn-shop-restore'; restore.className = 'pbtn small';
+    restore.textContent = 'RESTORE PURCHASES'; restore.disabled = !!IAP.busy;
+    restore.addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.restore(); });
+    list.appendChild(restore);
+    const note = document.createElement('div'); note.className = 'tiny store-note shop-store-note';
+    note.textContent = $('store-note').textContent;
+    list.appendChild(note);
+  } else if (shopTab === 'weapons') {
     const sel = shopSel.weapon || eq.primary;
     ECON.WEAPONS.forEach(w => {
       const owned = Meta.owns(w.id), open = true;
@@ -2679,7 +2696,9 @@ function openShop(from = 'title', keep) {
 $('shop-tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
-  Sfx.click(); shopTab = b.dataset.tab; openShop(shopFrom);
+  Sfx.click(); shopTab = b.dataset.tab;
+  if (shopTab === 'store' && !shopInf && window.IAP && IAP.live()) { Sfx.init(); IAP.init(); }
+  openShop(shopFrom);
 });
 $('btn-next').addEventListener('click', () => { Sfx.click(); closeShopDetail(); show('ov-shop', false); if (shopFrom === 'over') show('ov-over', true); else if (shopFrom === 'infinity') { Meta.setMode('infinity'); shopInf = true; updateInfinity(); show('ov-infinity', true); } else toTitle(); });
 const shopDetail = $('shop-detail');
@@ -3939,8 +3958,8 @@ function storeIcon(kind) {
   }
   return c;
 }
-function renderStore() {
-  const list = $('store-list'); if (!list) return;
+function renderStore(target) {
+  const list = target || $('store-list'); if (!list) return;
   list.innerHTML = '';
   if ($('store-bank')) $('store-bank').textContent = '$' + Meta.withMode('campaign', () => Meta.bank()).toLocaleString('en-US');
   const busy = !!(window.IAP && IAP.busy);
@@ -3989,7 +4008,7 @@ document.addEventListener('ph-iap-change', () => {
   if ($('ov-store') && !$('ov-store').classList.contains('hidden')) renderStore();
   refreshAfterPurchase();
 });
-['btn-store-t', 'btn-store-s'].forEach(id => { if ($(id)) $(id).addEventListener('click', openStore); });
+['btn-store-t'].forEach(id => { if ($(id)) $(id).addEventListener('click', openStore); });
 if ($('btn-store-close')) $('btn-store-close').addEventListener('click', closeStore);
 if ($('btn-restore')) $('btn-restore').addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.restore(); });
 // Google UMP "Privacy choices" (shown only where Google says the user must be able to change consent).

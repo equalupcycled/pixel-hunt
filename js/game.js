@@ -2821,6 +2821,67 @@ function showTitleBehindOver() {
   refreshAdFreeUI();
 }
 
+// ---------------- simplified lose screen ----------------
+// The GAME OVER (loss) screen keeps the essentials up front: result, Play Again, earnings + 2X rewarded bonus,
+// a compact score line, and UPGRADES beside HOME. Secondary stats, missions,
+// the Auto Reload boost, the next-upgrade bar, share and leaderboard move into a collapsed MORE section.
+// Win screens (MAP CLEARED / ALL MAPS CLEARED) keep the original layout: the moved nodes are put back.
+const loseMoved = []; // [{ node, parent, next }] in the order they were moved
+let loseMoreOpen = false, loseLayoutOn = false;
+function overPanel() { return document.querySelector('#ov-over .panel'); }
+function stashLoseNode(node) {
+  if (!node || node.parentElement === $('go-more-body')) return;
+  loseMoved.push({ node, parent: node.parentElement, next: node.nextSibling });
+  $('go-more-body').appendChild(node);
+}
+function restoreLoseNodes() {
+  for (let i = loseMoved.length - 1; i >= 0; i--) {
+    const m = loseMoved[i];
+    if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.node, m.next);
+    else m.parent.appendChild(m.node);
+  }
+  loseMoved.length = 0;
+}
+function setLoseMore(open) {
+  loseMoreOpen = !!open;
+  show('go-more-body', loseMoreOpen);
+  const b = $('btn-go-more');
+  if (b) { b.innerHTML = loseMoreOpen ? 'LESS &#9652;' : 'MORE &#9662;'; b.setAttribute('aria-expanded', loseMoreOpen ? 'true' : 'false'); }
+}
+function applyLoseLayout(lose) {
+  const ov = $('ov-over'), panel = overPanel();
+  $('btn-menu').textContent = lose ? 'HOME' : 'TITLE';
+  if (!lose) {
+    if (loseLayoutOn) { restoreLoseNodes(); loseLayoutOn = false; }
+    ov.classList.remove('lose-simple');
+    ['go-sum', 'go-foot', 'go-more-body'].forEach(id => show(id, false));
+    return;
+  }
+  if (!loseLayoutOn) {
+    restoreLoseNodes();
+    stashLoseNode($('btn-auto-boost-o'));
+    stashLoseNode(panel.querySelector('.adfree-owned'));
+    stashLoseNode($('go-next'));
+    stashLoseNode(panel.querySelector('.stats'));
+    const sec = Array.from(panel.children).find(e => e.classList.contains('sec'));
+    stashLoseNode(sec);
+    stashLoseNode($('go-missions'));
+    stashLoseNode($('btn-share') && $('btn-share').parentElement);
+    loseLayoutOn = true;
+  }
+  ov.classList.add('lose-simple');
+  show('go-sum', true); show('go-foot', true);
+  setLoseMore(false);
+}
+function renderLoseSummary() {
+  const el = $('go-sum'); if (!el || !lastRun) return;
+  const r = lastRun;
+  const bestNow = r.infinity ? (Meta.save.bestInfinityByMap[r.map] || 0) : best;
+  const bestLbl = r.infinity ? (r.mapName.toUpperCase() + ' INF BEST') : 'BEST';
+  el.innerHTML = `<span>SCORE <b>${fmt(r.score)}</b></span><span>${esc(bestLbl)} <b>${fmt(bestNow)}</b></span><span>ROUND <b>${esc(String(r.round))}</b></span>`;
+}
+if ($('btn-go-more')) $('btn-go-more').addEventListener('click', () => { Sfx.click(); setLoseMore(!loseMoreOpen); });
+
 function showOver(rank) {
   const r = lastRun;
   $('go-title').textContent = r.cleared ? (r.allCleared ? 'ALL MAPS CLEARED!' : 'MAP CLEARED!') : 'GAME OVER';
@@ -2845,6 +2906,11 @@ function showOver(rank) {
   dbl.innerHTML = left > 0
     ? ((adFree ? '2X EARNINGS' : '&#9654; WATCH AD: 2X EARNINGS') + `<br><small>+$${fmt(earnedShown)} MORE \u00b7 ${left} LEFT TODAY</small>`)
     : '2X USED UP TODAY<br><small>COMES BACK TOMORROW</small>';
+  if (!r.cleared) {
+    dbl.innerHTML = left > 0
+      ? (adFree ? '2X' : '&#9654; AD: 2X') + ' +$' + fmt(earnedShown)
+      : '2X USED UP<br><small>BACK TOMORROW</small>';
+  }
   renderNext('go-next'); renderMissions('go-missions');
   let note = '';
   if (r.cleared) {
@@ -2880,6 +2946,8 @@ function showOver(rank) {
   const showInf = Meta.isCleared(r.map) && !r.infinity;
   $('btn-go-infinity').innerHTML = 'PLAY INFINITY<br><small>ENDLESS \u00b7 SEPARATE HIGH SCORE</small>';
   show('btn-go-infinity', showInf);
+  applyLoseLayout(!r.cleared);
+  if (!r.cleared) renderLoseSummary();
   showTitleBehindOver(); show('ov-over', true); notify(); boostBtnStamp = ''; refreshBoostButtons();
 }
 function renderNext(id) {
@@ -3326,7 +3394,7 @@ $('btn-infinity').addEventListener('click', () => {
 $('btn-go-infinity').addEventListener('click', () => { Sfx.click(); show('ov-over', false); openInfinityLobby(); });
 $('btn-again').addEventListener('click', () => { finalizeDeferredRun(() => newGame(0, { infinity: !!(lastRun && lastRun.infinity) })); });
 $('btn-ckpt').addEventListener('click', continueCheckpoint);
-$('btn-menu').addEventListener('click', () => { Sfx.click(); leaveOverToTitle(); });
+$('btn-menu').addEventListener('click', () => { Sfx.click(); if (lastRun && !lastRun.cleared) toTitle(); else leaveOverToTitle(); });
 $('btn-over-close').addEventListener('click', () => { Sfx.click(); leaveOverToTitle(); });
 if ($('btn-next-map')) $('btn-next-map').addEventListener('click', () => { Sfx.click(); goToNextMap(); });
 

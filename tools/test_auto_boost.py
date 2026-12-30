@@ -170,6 +170,8 @@ with sync_playwright() as p:
     pg.wait_for_function("PH.state==='intro'||PH.state==='play'", timeout=5000)
     ev("PH.forceDie()")
     finish_death()
+    if visible('ov-over') and visible('btn-go-more'):
+        tap('#btn-go-more')
     R['inf_over'] = ev("""({
       over: !document.getElementById('ov-over').classList.contains('hidden'),
       infinity: PH.infinity,

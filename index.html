@@ -59,10 +59,15 @@
       <button id="btn-armory" class="pbtn">UPGRADES</button>
       <button id="btn-missions" class="pbtn">MISSIONS</button>
     </div>
+    <button type="button" id="btn-store-t" class="store-btn store-tile hidden" aria-label="In-app purchases store">
+        <span class="store-tile-icon" aria-hidden="true">$</span>
+        <span class="store-tile-text"><b>STORE</b><small>In-app purchases</small><span>Cash packs, no ads, boosts</span></span>
+        <span class="store-tile-go" aria-hidden="true">&#8250;</span>
+      </button>
     <button type="button" id="btn-auto-boost-t" class="pbtn green boost-btn">&#9654; AD: Auto Reload 15 min</button>
     <button type="button" id="btn-adfree-t" class="pbtn adfree-buy">REMOVE ADS $2.99</button>
     <div class="tiny adfree-owned hidden">ADS REMOVED on this device</div>
-    <div class="row"><button id="btn-board" class="pbtn small">LEADERBOARD</button><button type="button" id="btn-store-t" class="pbtn small store-btn hidden">$ STORE</button><button type="button" id="btn-cloud-t" class="pbtn small cloud-btn">CLOUD SAVE</button></div>
+    <div class="row"><button id="btn-board" class="pbtn small">LEADERBOARD</button><button type="button" id="btn-cloud-t" class="pbtn small cloud-btn">CLOUD SAVE</button></div>
     <div class="row" id="title-audio">
       <div class="audio-toggle">
         <button type="button" id="btn-sfx-t" class="icon-btn sfx-btn" aria-label="Sound on" aria-pressed="true"><span class="icon-face">S</span></button>
@@ -149,8 +154,12 @@
         <div id="shop-wallet" class="shop-wallet">
           <span class="wallet-lbl">WALLET</span>
           <span class="wallet-amt">$<b id="shop-money">0</b></span>
-          <button type="button" id="btn-store-s" class="pbtn small store-btn wallet-plus hidden" aria-label="Get more cash">+$</button>
         </div>
+        <button type="button" id="btn-store-s" class="store-btn store-tile hidden" aria-label="In-app purchases store">
+        <span class="store-tile-icon" aria-hidden="true">$</span>
+        <span class="store-tile-text"><b>STORE</b><small>In-app purchases</small><span>Cash packs, no ads, boosts</span></span>
+        <span class="store-tile-go" aria-hidden="true">&#8250;</span>
+      </button>
         <div class="shop-sub" id="shop-sub">UPGRADES ARE PERMANENT</div>
         <div id="shop-modes" class="hidden"></div>
         <div id="shop-tabs">
@@ -244,6 +253,10 @@
       <button id="btn-go-infinity" class="pbtn big gold-btn hidden">PLAY INFINITY</button>
       <div class="earned">EARNED <b id="go-earned">+$0</b></div>
       <button id="btn-double" class="pbtn green">&#9654; WATCH AD: 2X EARNINGS</button>
+      <!-- lose screen only: compact score line and collapsed extras -->
+      <div id="go-sum" class="go-sum hidden"></div>
+      <div class="row2 go-foot hidden" id="go-foot"><button type="button" id="btn-go-more" class="pbtn small" aria-expanded="false" aria-controls="go-more-body">MORE &#9662;</button></div>
+      <div id="go-more-body" class="go-more-body hidden"></div>
       <button type="button" id="btn-auto-boost-o" class="pbtn green boost-btn">&#9654; AD: Auto Reload 15 min</button>
       <button type="button" id="btn-adfree-o" class="pbtn adfree-buy">REMOVE ADS $2.99</button>
       <div class="tiny adfree-owned hidden">ADS REMOVED on this device</div>

@@ -166,6 +166,7 @@ with sync_playwright() as p:
     hit_is('#btn-menu', 'ov-over', 'inf-menu')
     hit_is('#btn-over-close', 'ov-over', 'inf-x')
     hit_is('#btn-double', 'ov-over', 'inf-2x')
+    click_id('btn-go-more')
     hit_is('#btn-go-board', 'ov-over', 'inf-board-btn')
     # Lobby controls must NOT be the top hit target
     for sel, name in [('#btn-inf-play', 'play'), ('#btn-inf-shop', 'upgrades'), ('#btn-inf-board', 'lobby-board'), ('#btn-inf-close', 'lobby-x')]:
@@ -222,9 +223,16 @@ with sync_playwright() as p:
     else:
         fails.append('2X button hidden on Infinity game-over')
 
-    # TITLE button -> Infinity lobby, game-over gone, lobby clickable
+    # HOME button -> main screen; reopening Infinity still shows the lobby
+    if pg.locator('#btn-menu').inner_text().strip() != 'HOME':
+        fails.append('Infinity loss screen Home button is not labeled HOME')
     click_id('btn-menu')
-    expect_only('inf-lobby-via-title-btn', 'ov-infinity')
+    expect_only('main-via-infinity-home-btn', 'ov-title')
+    ev("document.querySelectorAll('#ov-daily').forEach(e=>e.classList.add('hidden'))")
+    if vis('ov-infinity') or vis('ov-over') or not vis('ov-title'):
+        fails.append('Infinity HOME did not return to the main screen')
+    ev("PH.openInfinity()"); pg.wait_for_timeout(300)
+    expect_only('inf-lobby-after-home-btn', 'ov-infinity')
     hit_is('#btn-inf-play', 'ov-infinity', 'lobby-play')
     hit_is('#btn-inf-shop', 'ov-infinity', 'lobby-shop')
     pg.screenshot(path=OUT + f'inf-lobby-after-loss-{TAG}.png')
@@ -332,6 +340,7 @@ with sync_playwright() as p:
     hit_is('#btn-next', 'ov-shop', 'classic-shop-open')
     close_shop_to_over()
     expect_only('classic-over-after-shop', 'ov-over', 'ov-title')
+    click_id('btn-go-more')
     click_id('btn-go-board')
     expect_only('classic-board', 'ov-board', allow=('ov-over', 'ov-title'))
     hit_is('#btn-board-close', 'ov-board', 'classic-board-open')

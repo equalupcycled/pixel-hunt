@@ -144,6 +144,8 @@ with sync_playwright() as p:
     check('name saved in localStorage', saved and 'JohnD' in saved, saved)
 
     # open board right after submit -> highlighted row
+    if pg.locator('#go-more-body').is_hidden() and pg.locator('#btn-go-more').is_visible():
+        pg.click('#btn-go-more')
     pg.click('#btn-go-board'); pg.wait_for_timeout(700)
     me = pg.evaluate("(() => { const m = document.querySelector('#board-list .brow.me'); return m ? m.textContent : null; })()")
     check('submitted row highlighted on board', me is not None and 'JohnD' in me, [me, txt(pg, 'board-src')])
@@ -160,6 +162,8 @@ with sync_playwright() as p:
     check('returning: global rank banner', gr.startswith('#') and 'GLOBAL CLASSIC LEADERBOARD' in gr, gr)
 
     # --- change name from leaderboard
+    if pg.locator('#go-more-body').is_hidden() and pg.locator('#btn-go-more').is_visible():
+        pg.click('#btn-go-more')
     pg.click('#btn-go-board'); pg.wait_for_timeout(600)
     chip = txt(pg, 'board-name-txt')
     check('name chip shows saved name', 'JohnD' in chip, chip)

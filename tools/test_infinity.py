@@ -216,6 +216,8 @@ with sync_playwright() as p:
     })""")
 
     # 8) leaderboard infinity tab
+    if pg.locator('#go-more-body').is_hidden() and pg.locator('#btn-go-more').is_visible():
+        tap('#btn-go-more')
     tap('#btn-go-board'); pg.wait_for_timeout(600)
     R['board'] = ev("""({
       src: document.getElementById('board-src').innerText,

@@ -727,3 +727,39 @@ html[data-ios] .title-legal-links a[href="home.html"] + span { display: none; }
 .cloud-conflict-card { background: #0f1a2e; border: 3px solid #000; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; text-align: left; }
 .cloud-conflict-stats { font-size: 11px; line-height: 1.45; color: #dce8ff; }
 .cloud-conflict-stats b { color: #fff; }
+
+/* Simplified GAME OVER (loss) screen. Win screens don't get .lose-simple and keep the original layout. */
+#ov-over.lose-simple .panel { gap: 9px; }
+.go-sum { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: #9fc4ff; text-shadow: 1px 1px 0 #000; border-top: 2px dashed #34507a; border-bottom: 2px dashed #34507a; padding: 5px 2px; }
+.go-sum b { color: #fff; }
+.go-foot .pbtn { flex: 1; }
+.go-more-body { display: flex; flex-direction: column; align-items: stretch; gap: 9px; }
+#ov-over.lose-simple #btn-adfree-o { display: none !important; }
+
+/* In-app purchase tile on the main screen */
+.store-tile {
+  font-family: inherit; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: min(92%, 340px); flex: 0 0 auto; min-height: 68px; padding: 8px 10px; margin: 3px 0;
+  background: #173d32; color: #fff; border: 3px solid #000; box-shadow: 0 0 0 2px #7dff7a, 0 4px 0 2px #000;
+  text-align: left; cursor: pointer;
+}
+.store-tile-icon { display: flex; align-items: center; justify-content: center; width: 38px; height: 42px; background: #ffd94a; color: #1a1200; border: 2px solid #000; box-shadow: inset -3px -3px 0 #c99b00; font-size: 25px; font-weight: 900; }
+.store-tile-text { display: flex; flex-direction: column; gap: 2px; line-height: 1.15; min-width: 0; }
+.store-tile-text b { font-size: 17px; letter-spacing: 1px; color: #ffe066; }
+.store-tile-text small { font-size: 12px; font-weight: 900; color: #fff; }
+.store-tile-text > span { font-size: 10px; color: #d6f5df; font-weight: 700; }
+.store-tile-go { font-size: 11px; font-weight: 900; color: #10200f; background: #7dff7a; border: 2px solid #000; padding: 6px 5px; white-space: nowrap; }
+.store-tile:active { transform: translate(1px, 2px); }
+
+/* When the store tile is shown, Remove Ads is available inside the store. */
+#ov-title:has(#btn-store-t:not(.hidden)) #btn-adfree-t { display: none !important; }
+#ov-title:has(#btn-store-t:not(.hidden)) { gap: 6px; }
+.store-tile-go { display: flex; align-items: center; justify-content: center; width: 28px; height: 32px; padding: 0; font-size: 24px; line-height: 1; }
+
+/* Store tab inside Upgrades */
+#shop-tabs button#btn-store-s { background: #236b46; color: #fff; box-shadow: inset 0 0 0 2px #7dff7a; }
+#shop-tabs button#btn-store-s.on { background: #f5c542; color: #000; box-shadow: inset 0 0 0 2px #fff3b0; }
+#shop-tabs .store-tab-icon { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; background: #ffd94a; color: #1a1200; border: 2px solid #000; font-size: 15px; line-height: 1; font-weight: 900; }
+#shop-store-list { display: flex; flex-direction: column; gap: 8px; padding: 2px; text-align: left; flex: 0 0 auto; }
+#btn-shop-restore { align-self: center; flex: 0 0 auto; }
+.shop-store-note { color: #9fc4ff; line-height: 1.4; text-align: center; }

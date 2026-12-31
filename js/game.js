@@ -2571,7 +2571,10 @@ function openShop(from = 'title', keep) {
   else shopFrom = from === 'round' ? 'title' : from; // upgrades are only between runs (title / game over)
   Meta.setMode(shopInf ? 'infinity' : 'campaign');
   if ($('shop-title')) $('shop-title').textContent = shopInf ? 'INFINITY UPGRADES' : 'UPGRADES';
-  if ($('btn-store-s')) $('btn-store-s').classList.toggle('hidden', shopInf || !(window.IAP && IAP.live())); // cash packs fill the Classic wallet
+  const storeAvailable = !shopInf && !!(window.IAP && IAP.live()); // cash packs fill the Classic wallet
+  if (shopTab === 'store' && !storeAvailable) shopTab = 'weapons';
+  if (shopTab === 'style' && shopInf) shopTab = 'weapons';
+  if ($('btn-store-s')) $('btn-store-s').classList.toggle('hidden', !storeAvailable);
   closeShopDetail();
   ensureShopTabIcons();
   if (!keep) $('shop-list').scrollTop = 0;
@@ -2587,7 +2590,8 @@ function openShop(from = 'title', keep) {
   const modes = $('shop-modes');
   if (modes) { modes.classList.add('hidden'); modes.innerHTML = ''; }
   document.querySelectorAll('#shop-tabs button').forEach(b => {
-    const hide = shopInf && b.dataset.tab === 'style';
+    const hide = (shopInf && b.dataset.tab === 'style') || (b.dataset.tab === 'store' && !storeAvailable);
+    b.setAttribute('aria-pressed', b.dataset.tab === shopTab ? 'true' : 'false');
     b.classList.toggle('hidden', hide);
     b.classList.toggle('on', b.dataset.tab === shopTab);
     b.classList.toggle('can', !hide && tabCanFor(b.dataset.tab));
@@ -2597,7 +2601,20 @@ function openShop(from = 'title', keep) {
   const midRun = false; // shop is never mid-run; kept so equip/mount buttons stay enabled between runs
   const eq = Meta.activeEquip();
   if (shopInf) { const nte = document.createElement('div'); nte.className = 'note'; nte.textContent = 'Infinity starts you over with the free shotgun. Money and upgrades here are only for this map, and never touch Classic or other Infinity maps.'; list.appendChild(nte); }
-  if (shopTab === 'weapons') {
+  if (shopTab === 'store') {
+    const intro = document.createElement('div'); intro.className = 'note'; intro.textContent = 'In-app purchases for Classic.';
+    list.appendChild(intro);
+    const items = document.createElement('div'); items.id = 'shop-store-list';
+    renderStore(items);
+    list.appendChild(items);
+    const restore = document.createElement('button'); restore.type = 'button'; restore.id = 'btn-shop-restore'; restore.className = 'pbtn small';
+    restore.textContent = 'RESTORE PURCHASES'; restore.disabled = !!IAP.busy;
+    restore.addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.restore(); });
+    list.appendChild(restore);
+    const note = document.createElement('div'); note.className = 'tiny store-note shop-store-note';
+    note.textContent = $('store-note').textContent;
+    list.appendChild(note);
+  } else if (shopTab === 'weapons') {
     const sel = shopSel.weapon || eq.primary;
     ECON.WEAPONS.forEach(w => {
       const owned = Meta.owns(w.id), open = true;
@@ -2679,7 +2696,9 @@ function openShop(from = 'title', keep) {
 $('shop-tabs').addEventListener('click', e => {
   const b = e.target.closest('button[data-tab]');
   if (!b) return;
-  Sfx.click(); shopTab = b.dataset.tab; openShop(shopFrom);
+  Sfx.click(); shopTab = b.dataset.tab;
+  if (shopTab === 'store' && !shopInf && window.IAP && IAP.live()) { Sfx.init(); IAP.init(); }
+  openShop(shopFrom);
 });
 $('btn-next').addEventListener('click', () => { Sfx.click(); closeShopDetail(); show('ov-shop', false); if (shopFrom === 'over') show('ov-over', true); else if (shopFrom === 'infinity') { Meta.setMode('infinity'); shopInf = true; updateInfinity(); show('ov-infinity', true); } else toTitle(); });
 const shopDetail = $('shop-detail');
@@ -2821,6 +2840,67 @@ function showTitleBehindOver() {
   refreshAdFreeUI();
 }
 
+// ---------------- simplified lose screen ----------------
+// The GAME OVER (loss) screen keeps the essentials up front: result, Play Again, earnings + 2X rewarded bonus,
+// a compact score line, and UPGRADES beside HOME. Secondary stats, missions,
+// the Auto Reload boost, the next-upgrade bar, share and leaderboard move into a collapsed MORE section.
+// Win screens (MAP CLEARED / ALL MAPS CLEARED) keep the original layout: the moved nodes are put back.
+const loseMoved = []; // [{ node, parent, next }] in the order they were moved
+let loseMoreOpen = false, loseLayoutOn = false;
+function overPanel() { return document.querySelector('#ov-over .panel'); }
+function stashLoseNode(node) {
+  if (!node || node.parentElement === $('go-more-body')) return;
+  loseMoved.push({ node, parent: node.parentElement, next: node.nextSibling });
+  $('go-more-body').appendChild(node);
+}
+function restoreLoseNodes() {
+  for (let i = loseMoved.length - 1; i >= 0; i--) {
+    const m = loseMoved[i];
+    if (m.next && m.next.parentNode === m.parent) m.parent.insertBefore(m.node, m.next);
+    else m.parent.appendChild(m.node);
+  }
+  loseMoved.length = 0;
+}
+function setLoseMore(open) {
+  loseMoreOpen = !!open;
+  show('go-more-body', loseMoreOpen);
+  const b = $('btn-go-more');
+  if (b) { b.innerHTML = loseMoreOpen ? 'LESS &#9652;' : 'MORE &#9662;'; b.setAttribute('aria-expanded', loseMoreOpen ? 'true' : 'false'); }
+}
+function applyLoseLayout(lose) {
+  const ov = $('ov-over'), panel = overPanel();
+  $('btn-menu').textContent = lose ? 'HOME' : 'TITLE';
+  if (!lose) {
+    if (loseLayoutOn) { restoreLoseNodes(); loseLayoutOn = false; }
+    ov.classList.remove('lose-simple');
+    ['go-sum', 'go-foot', 'go-more-body'].forEach(id => show(id, false));
+    return;
+  }
+  if (!loseLayoutOn) {
+    restoreLoseNodes();
+    stashLoseNode($('btn-auto-boost-o'));
+    stashLoseNode(panel.querySelector('.adfree-owned'));
+    stashLoseNode($('go-next'));
+    stashLoseNode(panel.querySelector('.stats'));
+    const sec = Array.from(panel.children).find(e => e.classList.contains('sec'));
+    stashLoseNode(sec);
+    stashLoseNode($('go-missions'));
+    stashLoseNode($('btn-share') && $('btn-share').parentElement);
+    loseLayoutOn = true;
+  }
+  ov.classList.add('lose-simple');
+  show('go-sum', true); show('go-foot', true);
+  setLoseMore(false);
+}
+function renderLoseSummary() {
+  const el = $('go-sum'); if (!el || !lastRun) return;
+  const r = lastRun;
+  const bestNow = r.infinity ? (Meta.save.bestInfinityByMap[r.map] || 0) : best;
+  const bestLbl = r.infinity ? (r.mapName.toUpperCase() + ' INF BEST') : 'BEST';
+  el.innerHTML = `<span>SCORE <b>${fmt(r.score)}</b></span><span>${esc(bestLbl)} <b>${fmt(bestNow)}</b></span><span>ROUND <b>${esc(String(r.round))}</b></span>`;
+}
+if ($('btn-go-more')) $('btn-go-more').addEventListener('click', () => { Sfx.click(); setLoseMore(!loseMoreOpen); });
+
 function showOver(rank) {
   const r = lastRun;
   $('go-title').textContent = r.cleared ? (r.allCleared ? 'ALL MAPS CLEARED!' : 'MAP CLEARED!') : 'GAME OVER';
@@ -2845,6 +2925,11 @@ function showOver(rank) {
   dbl.innerHTML = left > 0
     ? ((adFree ? '2X EARNINGS' : '&#9654; WATCH AD: 2X EARNINGS') + `<br><small>+$${fmt(earnedShown)} MORE \u00b7 ${left} LEFT TODAY</small>`)
     : '2X USED UP TODAY<br><small>COMES BACK TOMORROW</small>';
+  if (!r.cleared) {
+    dbl.innerHTML = left > 0
+      ? (adFree ? '2X' : '&#9654; AD: 2X') + ' +$' + fmt(earnedShown)
+      : '2X USED UP<br><small>BACK TOMORROW</small>';
+  }
   renderNext('go-next'); renderMissions('go-missions');
   let note = '';
   if (r.cleared) {
@@ -2880,6 +2965,8 @@ function showOver(rank) {
   const showInf = Meta.isCleared(r.map) && !r.infinity;
   $('btn-go-infinity').innerHTML = 'PLAY INFINITY<br><small>ENDLESS \u00b7 SEPARATE HIGH SCORE</small>';
   show('btn-go-infinity', showInf);
+  applyLoseLayout(!r.cleared);
+  if (!r.cleared) renderLoseSummary();
   showTitleBehindOver(); show('ov-over', true); notify(); boostBtnStamp = ''; refreshBoostButtons();
 }
 function renderNext(id) {
@@ -3326,7 +3413,7 @@ $('btn-infinity').addEventListener('click', () => {
 $('btn-go-infinity').addEventListener('click', () => { Sfx.click(); show('ov-over', false); openInfinityLobby(); });
 $('btn-again').addEventListener('click', () => { finalizeDeferredRun(() => newGame(0, { infinity: !!(lastRun && lastRun.infinity) })); });
 $('btn-ckpt').addEventListener('click', continueCheckpoint);
-$('btn-menu').addEventListener('click', () => { Sfx.click(); leaveOverToTitle(); });
+$('btn-menu').addEventListener('click', () => { Sfx.click(); if (lastRun && !lastRun.cleared) toTitle(); else leaveOverToTitle(); });
 $('btn-over-close').addEventListener('click', () => { Sfx.click(); leaveOverToTitle(); });
 if ($('btn-next-map')) $('btn-next-map').addEventListener('click', () => { Sfx.click(); goToNextMap(); });
 
@@ -3871,8 +3958,8 @@ function storeIcon(kind) {
   }
   return c;
 }
-function renderStore() {
-  const list = $('store-list'); if (!list) return;
+function renderStore(target) {
+  const list = target || $('store-list'); if (!list) return;
   list.innerHTML = '';
   if ($('store-bank')) $('store-bank').textContent = '$' + Meta.withMode('campaign', () => Meta.bank()).toLocaleString('en-US');
   const busy = !!(window.IAP && IAP.busy);
@@ -3921,7 +4008,7 @@ document.addEventListener('ph-iap-change', () => {
   if ($('ov-store') && !$('ov-store').classList.contains('hidden')) renderStore();
   refreshAfterPurchase();
 });
-['btn-store-t', 'btn-store-s'].forEach(id => { if ($(id)) $(id).addEventListener('click', openStore); });
+['btn-store-t'].forEach(id => { if ($(id)) $(id).addEventListener('click', openStore); });
 if ($('btn-store-close')) $('btn-store-close').addEventListener('click', closeStore);
 if ($('btn-restore')) $('btn-restore').addEventListener('click', () => { Sfx.init(); Sfx.click(); IAP.restore(); });
 // Google UMP "Privacy choices" (shown only where Google says the user must be able to change consent).

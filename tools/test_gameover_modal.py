@@ -123,10 +123,46 @@ with sync_playwright() as p:
       state: PH.state,
     })""")
 
+    # Simplified loss layout: primary actions stay visible; secondary actions are under MORE.
+    reach_over()
+    hide_daily()
+    for sel in ('#btn-again', '#btn-double', '#btn-go-shop', '#btn-menu', '#btn-go-more', '#go-sum'):
+        if not pg.locator(sel).is_visible():
+            R.setdefault('layout_fails', []).append('loss screen missing visible ' + sel)
+    if pg.locator('#btn-menu').inner_text().strip() != 'HOME':
+        R.setdefault('layout_fails', []).append('loss screen Home button is not labeled HOME')
+    up = pg.locator('#btn-go-shop').bounding_box()
+    home = pg.locator('#btn-menu').bounding_box()
+    if not up or not home or abs(up['y'] - home['y']) > 1 or up['x'] >= home['x']:
+        R.setdefault('layout_fails', []).append('UPGRADES and HOME are not in one row')
+
+    def check_no_purchases(when):
+        offered = ev("""[...document.querySelectorAll('#ov-over button, #ov-over [data-buy]')]
+          .filter(e => e.getClientRects().length &&
+            (e.matches('[data-buy], .adfree-buy, .store-btn') || /REMOVE ADS|SEE ALL STORE/i.test(e.innerText)))
+          .map(e => e.id || e.innerText)""")
+        if offered:
+            R.setdefault('layout_fails', []).append('loss screen shows purchases ' + when + ': ' + repr(offered))
+
+    for sel in ('#btn-share', '#btn-go-board', '#btn-auto-boost-o'):
+        if pg.locator(sel).is_visible():
+            R.setdefault('layout_fails', []).append(sel + ' should start collapsed under MORE')
+    check_no_purchases('initially')
+    tap('#btn-go-more')
+    for sel in ('#btn-share', '#btn-go-board', '#btn-auto-boost-o'):
+        if not pg.locator(sel).is_visible():
+            R.setdefault('layout_fails', []).append('MORE did not reveal ' + sel)
+    ev("PH.iapMock(true)")
+    check_no_purchases('with MORE open and store enabled')
+    ev("PH.iapMock(false)")
+    tap('#btn-menu')
+    if visible('ov-over') or not visible('ov-title'):
+        R.setdefault('layout_fails', []).append('HOME did not return to the main screen')
+
     R['errors'] = errs
     print(json.dumps(R, indent=2))
 
-    fails = []
+    fails = list(R.get('layout_fails', []))
     o = R['open']
     if not o.get('over'): fails.append('game over not shown, %r' % o)
     if not o.get('title'): fails.append('title not visible behind game over, %r' % o)
@@ -134,8 +170,9 @@ with sync_playwright() as p:
     if not o.get('overHasX'): fails.append('ov-over missing has-x')
     # Store build in a desktop browser: no Play Billing, so no Remove Ads button (it must NOT show there).
     store = pg.evaluate("document.documentElement.getAttribute('data-store') === '1'")
-    for k in ('again', 'menu', 'shop', 'share', 'board') + (() if store else ('adfree',)):
+    for k in ('again', 'menu', 'shop', 'share', 'board'):
         if not o.get(k): fails.append('missing %s button, %r' % (k, o))
+    if pg.locator('#btn-adfree-o').is_visible(): fails.append('loss screen shows the old Remove Ads button')
     if store and o.get('adfree'): fails.append('store build shows a Remove Ads button without billing, %r' % o)
     if '200' not in (o.get('earned') or ''): fails.append('earnings missing, %r' % o.get('earned'))
     if 'GAME OVER' not in (o.get('goTitle') or ''): fails.append('title text, %r' % o.get('goTitle'))

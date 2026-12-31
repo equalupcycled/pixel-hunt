@@ -101,6 +101,7 @@ jobs:
           s, k = re.subn(r'CURRENT_PROJECT_VERSION = [^;]+;', 'CURRENT_PROJECT_VERSION = %s;' % build, s)
           s, m = re.subn(r'MARKETING_VERSION = [^;]+;', 'MARKETING_VERSION = %s;' % marketing, s)
           s = s.replace('CODE_SIGN_STYLE = Automatic;', 'CODE_SIGN_STYLE = Manual;')
+          s = s.replace('CODE_SIGN_STYLE = Manual;', 'CODE_SIGN_STYLE = Manual; PROVISIONING_PROFILE_SPECIFIER = "Pixel Hunt App Store SIWA";')
           open(p, 'w').write(s)
           print('CURRENT_PROJECT_VERSION replacements', k, 'MARKETING_VERSION replacements', m)
           PY
@@ -124,7 +125,6 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             MARKETING_VERSION="$MARKETING_VERSION"
 

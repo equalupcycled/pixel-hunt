@@ -109,9 +109,17 @@ jobs:
       - name: Resolve Swift packages
         run: |
           set -euo pipefail
-          xcodebuild -resolvePackageDependencies \
-            -project ios/App/App.xcodeproj \
-            -scheme App
+          for attempt in 1 2 3 4 5; do
+            if xcodebuild -resolvePackageDependencies -project ios/App/App.xcodeproj -scheme App; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "Swift package resolution failed after $attempt attempts"
+              exit 1
+            fi
+            echo "Swift package resolution failed (attempt $attempt); retrying"
+            sleep $((attempt * 15))
+          done
 
       - name: Archive Release
         run: |

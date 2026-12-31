@@ -32,7 +32,7 @@ check('version from build settings', pl.get('CFBundleShortVersionString') == '$(
 # Xcode project
 pbx = (IOS / 'App' / 'App.xcodeproj' / 'project.pbxproj').read_text()
 check('bundle id com.cachebrands.pixelhunt', set(re.findall(r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);', pbx)) == {'com.cachebrands.pixelhunt'})
-check('MARKETING_VERSION 1.4.0 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.4.0'})
+check('MARKETING_VERSION 1.4.1 (all configs)', set(re.findall(r'MARKETING_VERSION = ([^;]+);', pbx)) == {'1.4.1'})
 check('CURRENT_PROJECT_VERSION is a number', all(v.isdigit() for v in re.findall(r'CURRENT_PROJECT_VERSION = ([^;]+);', pbx)) and 'CURRENT_PROJECT_VERSION' in pbx)
 check('iPhone only (TARGETED_DEVICE_FAMILY = 1)', set(re.findall(r'TARGETED_DEVICE_FAMILY = ([^;]+);', pbx)) == {'1'})
 check('pbxproj braces balance', pbx.count('{') == pbx.count('}') and pbx.count('(') == pbx.count(')'))

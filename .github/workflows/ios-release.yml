@@ -176,8 +176,9 @@ jobs:
           if grep -q 'data-ads-test="1"' "$IDX"; then echo "test ads enabled"; exit 1; fi
           grep -q "$PH_ADMOB_INTERSTITIAL_ID" "$APPDIR/public/js/ads.js"
           grep -q "$PH_ADMOB_REWARDED_ID" "$APPDIR/public/js/ads.js"
-          if grep -R -n -E '3940256099942544|4049928022565768' "$APPDIR"; then
-            echo "sample or retired AdMob ID found in IPA"; exit 1
+          # Google's AdMob SDK binary embeds sample unit IDs. Check the app's own config and web bundle.
+          if grep -R -n -E '3940256099942544|4049928022565768' "$APPDIR/public" "$APPDIR/Info.plist" "$APPDIR/capacitor.config.json"; then
+            echo "sample or retired AdMob ID found in the app config"; exit 1
           fi
           codesign -d --entitlements :- "$APPDIR" 2>/dev/null | grep -q 'com.apple.developer.applesignin' || { echo "Sign in with Apple entitlement missing"; exit 1; }
           echo "IPA checks passed"
